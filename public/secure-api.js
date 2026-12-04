@@ -515,6 +515,7 @@ class SecureAPIManager {
     async getPhotoShareLink(fileId) {
         try {
             const response = await fetch(`${CONFIG.API_BASE_URL}/api/files/${fileId}/sharelink`, {
+                method: 'POST',
                 credentials: 'include'
             });
             
@@ -793,11 +794,11 @@ class SecureAPIManager {
                     console.log(`   - M写真リンク設定先セル: ${materialCellAddress} (P区分行の素材列)`);
                     
                     // 行番号の妥当性チェック
-                    if (rowIndex <= 0 || rowIndex > 1000) {
-                        console.error(`❌ 計算された行番号が範囲外: ${rowIndex} (1-1000の範囲を期待)`);
+                    if (!Number.isInteger(rowIndex) || rowIndex <= 0) {
+                        console.error(`❌ 計算された行番号が不正です: ${rowIndex}`);
                         hyperlinkErrors.push({
                             fileName: mFile.fileName,
-                            error: `計算された行番号が範囲外です (${rowIndex})`,
+                            error: `計算された行番号が不正です (${rowIndex})`,
                             type: 'M区分'
                         });
                         continue;

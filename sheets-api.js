@@ -45,7 +45,7 @@ class SheetsAPIManager {
             const targetSheet = sheetName || spreadsheetInfo.sheets[0].properties.title;
             
             // A列からG列の2行目以降のデータを取得
-            const range = `${targetSheet}!A2:G1000`;
+            const range = `${targetSheet}!A2:G`;
             const response = await gapi.client.sheets.spreadsheets.values.get({
                 spreadsheetId: spreadsheetId,
                 range: range,

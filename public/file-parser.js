@@ -5,7 +5,28 @@ class FileNameParser {
         // 例: 001_ねじ_10.1_g_st01_pr01_N01_P_0.jpg
         // 番号は無視して処理、残りの8項目を使用
         // 特記事項は必須項目
-        // 写真区分がMの場合は処理対象外、Pの場合のみ処理対象
+        // P区分はデータ書き込み、M区分はハイパーリンク設定の対象
+    }
+
+    convertWeight(weight, unit) {
+        switch (unit) {
+            case 'g':
+                return { weightInGrams: weight, weightInKilograms: weight / 1000 };
+            case 'kg':
+                return { weightInGrams: weight * 1000, weightInKilograms: weight };
+            case 'oz':
+                return {
+                    weightInGrams: weight * 28.349523125,
+                    weightInKilograms: weight * 0.028349523125
+                };
+            case 'ozt':
+                return {
+                    weightInGrams: weight * 31.1034768,
+                    weightInKilograms: weight * 0.0311034768
+                };
+            default:
+                throw new Error(`サポートされていない単位です: ${unit}`);
+        }
     }
 
     // ファイル名を解析
@@ -51,8 +72,20 @@ class FileNameParser {
                 };
             }
 
+            const normalizedUnit = unit.toLowerCase();
+            const validUnits = ['g', 'kg', 'oz', 'ozt'];
+            if (!validUnits.includes(normalizedUnit)) {
+                return {
+                    isValid: false,
+                    error: `単位は「g」「kg」「oz」「ozt」のいずれかである必要があります（現在: ${unit}）`,
+                    fileName: fileName,
+                    parts: parts
+                };
+            }
+
             // 写真区分がMの場合の処理を変更：ハイパーリンク設定のため処理対象とする
             if (photoType.toLowerCase() === 'm') {
+                const weightNum = parseFloat(weight) || 0;
                 return {
                     isValid: true,
                     shouldSkip: false, // ハイパーリンク設定のため処理対象に含める
@@ -62,9 +95,9 @@ class FileNameParser {
                     number: parseInt(number) || 0,  // 番号を数値として保存
                     numberString: number,           // 元の文字列も保持
                     partName: partName,
-                    weight: parseFloat(weight) || 0,
+                    weight: weightNum,
                     weightString: weight,
-                    unit: unit.toLowerCase(),
+                    unit: normalizedUnit,
                     materialId: materialId,
                     processId: processId,
                     implementerId: implementerId,
@@ -72,9 +105,7 @@ class FileNameParser {
                     notes: notes,
                     parts: parts,
                     parsedAt: new Date(),
-                    // 単位変換用の重量値を事前計算
-                    weightInGrams: unit.toLowerCase() === 'kg' ? (parseFloat(weight) || 0) * 1000 : (parseFloat(weight) || 0),
-                    weightInKilograms: unit.toLowerCase() === 'g' ? (parseFloat(weight) || 0) / 1000 : (parseFloat(weight) || 0),
+                    ...this.convertWeight(weightNum, normalizedUnit),
                     // 特記事項の変換（M区分でも設定）
                     notesText: notes === '0' ? '-' : 'あり'
                 };
@@ -101,17 +132,6 @@ class FileNameParser {
                 };
             }
 
-            // 単位の妥当性チェック（サポートする単位）
-            const validUnits = ['g', 'kg'];
-            if (!validUnits.includes(unit.toLowerCase())) {
-                return {
-                    isValid: false,
-                    error: `単位は「g」または「kg」である必要があります（現在: ${unit}）`,
-                    fileName: fileName,
-                    parts: parts
-                };
-            }
-
             // 特記事項の値をチェック（0または1）
             if (notes !== '0' && notes !== '1') {
                 return {
@@ -123,6 +143,8 @@ class FileNameParser {
                 };
             }
 
+            const weightConversions = this.convertWeight(weightNum, normalizedUnit);
+
             return {
                 isValid: true,
                 shouldSkip: false,
@@ -132,7 +154,7 @@ class FileNameParser {
                 partName: partName,
                 weight: weightNum,
                 weightString: weight, // 元の文字列も保持
-                unit: unit.toLowerCase(),
+                unit: normalizedUnit,
                 materialId: materialId,
                 processId: processId,
                 implementerId: implementerId,
@@ -140,9 +162,7 @@ class FileNameParser {
                 notes: notes,
                 parts: parts,
                 parsedAt: new Date(),
-                // 単位変換用の重量値を事前計算
-                weightInGrams: unit.toLowerCase() === 'kg' ? weightNum * 1000 : weightNum,
-                weightInKilograms: unit.toLowerCase() === 'g' ? weightNum / 1000 : weightNum,
+                ...weightConversions,
                 // 特記事項の変換
                 notesText: notes === '0' ? '-' : 'あり'
             };

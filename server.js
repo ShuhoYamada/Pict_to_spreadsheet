@@ -1,12 +1,16 @@
 const express = require('express');
-const cors = require('cors');
+const session = require('express-session');
 const multer = require('multer');
 const ExcelJS = require('exceljs');
 const { google } = require('googleapis');
+const crypto = require('crypto');
 require('dotenv').config();
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+const APP_ORIGIN = process.env.APP_ORIGIN || `http://localhost:${PORT}`;
+const OAUTH_REDIRECT_URI = `${APP_ORIGIN}/auth/callback`;
+const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 
 // デバッグ: 環境変数の確認
 console.log('🔍 環境変数チェック:');
@@ -15,13 +19,23 @@ console.log('GOOGLE_CLIENT_SECRET:', process.env.GOOGLE_CLIENT_SECRET ? 'あり'
 console.log('PORT:', PORT);
 
 // ミドルウェア
-app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
+app.use(session({
+  secret: SESSION_SECRET,
+  resave: false,
+  saveUninitialized: false,
+  cookie: {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    maxAge: 60 * 60 * 1000
+  }
+}));
 app.use(express.static('public')); // フロントエンドファイルを提供
 
 // multerの設定（メモリーストレージ）
 const storage = multer.memoryStorage();
-const upload = multer({ storage: storage });
+const upload = multer({ storage: storage, limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
 
 // Google APIs設定
 console.log('🔧 OAuth2Client初期化中...');
@@ -32,22 +46,20 @@ if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
   process.exit(1);
 }
 
-const oauth2Client = new google.auth.OAuth2(
-  process.env.GOOGLE_CLIENT_ID,
-  process.env.GOOGLE_CLIENT_SECRET,
-  'http://localhost:3000/auth/callback'
-);
+function createOAuthClient() {
+  return new google.auth.OAuth2(
+    process.env.GOOGLE_CLIENT_ID,
+    process.env.GOOGLE_CLIENT_SECRET,
+    OAUTH_REDIRECT_URI
+  );
+}
 
-// OAuth2Clientの設定を確認
-console.log('✅ OAuth2Client初期化完了');
-console.log('🔍 OAuth2Client設定確認:');
-console.log('Client ID:', oauth2Client._clientId);
-console.log('Client Secret:', oauth2Client._clientSecret ? 'あり' : 'なし');
-console.log('Redirect URI:', oauth2Client.redirectUri);
-
-// Google Drive API
-const drive = google.drive({ version: 'v3', auth: oauth2Client });
-const sheets = google.sheets({ version: 'v4', auth: oauth2Client });
+function requireSameOrigin(req, res, next) {
+  if (req.get('origin') && req.get('origin') !== APP_ORIGIN) {
+    return res.status(403).json({ error: '許可されていないオリジンです' });
+  }
+  next();
+}
 
 // ヘルスチェックエンドポイント
 app.get('/health', (req, res) => {
@@ -55,7 +67,7 @@ app.get('/health', (req, res) => {
 });
 
 // 認証URL生成
-app.get('/auth/url', (req, res) => {
+app.get('/auth/url', requireSameOrigin, (req, res) => {
   try {
     console.log('🔐 認証URL生成リクエストを受信');
     
@@ -64,61 +76,86 @@ app.get('/auth/url', (req, res) => {
       'https://www.googleapis.com/auth/spreadsheets'
     ];
     
-    const authUrl = oauth2Client.generateAuthUrl({
+    const state = crypto.randomBytes(32).toString('hex');
+    req.session.oauthState = state;
+    const authUrl = createOAuthClient().generateAuthUrl({
       access_type: 'offline',
       scope: scopes.join(' '),
       response_type: 'code',
-      client_id: process.env.GOOGLE_CLIENT_ID,
-      redirect_uri: 'http://localhost:3000/auth/callback'
+      redirect_uri: OAUTH_REDIRECT_URI,
+      state
     });
     
-    console.log('🔍 認証URL詳細確認:');
-    console.log('Client ID:', process.env.GOOGLE_CLIENT_ID);
-    console.log('Redirect URI: http://localhost:3000/auth/callback');
-    
-    console.log('✅ 認証URL生成成功:', authUrl);
+    res.set('Cache-Control', 'no-store');
     res.json({ authUrl });
   } catch (error) {
     console.error('❌ 認証URL生成エラー:', error);
-    res.status(500).json({ error: '認証URL生成に失敗しました', details: error.message });
+    res.status(500).json({ error: '認証URL生成に失敗しました' });
   }
 });
 
 // 認証コールバック
 app.get('/auth/callback', async (req, res) => {
-  const { code, error } = req.query;
-  
-  console.log('🔄 認証コールバック受信:', { code: code ? 'あり' : 'なし', error });
-  
-  if (error) {
-    console.error('❌ OAuth認証エラー:', error);
-    return res.redirect(`/?auth=error&message=${encodeURIComponent(error)}`);
+  const { code, error, state } = req.query;
+  const expectedState = req.session.oauthState;
+  delete req.session.oauthState;
+
+  if (typeof state !== 'string' || !expectedState || state !== expectedState) {
+    return res.redirect('/?auth=error&message=invalid_state');
   }
-  
-  if (!code) {
-    console.error('❌ 認証コードが見つかりません');
-    return res.redirect('/?auth=error&message=no_code');
+
+  if (error || typeof code !== 'string') {
+    console.error('❌ OAuth認証が完了しませんでした');
+    return res.redirect('/?auth=error&message=oauth_failed');
   }
   
   try {
-    console.log('🔑 アクセストークン取得中...');
-    
-    // 正しいメソッドを使用してトークンを取得
+    const oauth2Client = createOAuthClient();
     const tokenResponse = await oauth2Client.getToken(code);
-    console.log('🔍 トークン取得レスポンス:', {
-      tokens: tokenResponse.tokens ? 'あり' : 'なし',
-      access_token: tokenResponse.tokens?.access_token ? 'あり' : 'なし'
+    const tokens = { ...req.session.googleTokens, ...tokenResponse.tokens };
+
+    await new Promise((resolve, reject) => {
+      req.session.regenerate(error => error ? reject(error) : resolve());
     });
-    
-    oauth2Client.setCredentials(tokenResponse.tokens);
-    
-    console.log('✅ 認証成功、アクセストークンを設定しました');
+    req.session.googleTokens = tokens;
     res.redirect('/?auth=success');
   } catch (error) {
-    console.error('❌ トークン取得エラー:', error);
-    console.error('エラー詳細:', error.message);
-    res.redirect(`/?auth=error&message=${encodeURIComponent(error.message)}`);
+    console.error('❌ OAuthトークン取得に失敗しました:', error.message);
+    res.redirect('/?auth=error&message=oauth_failed');
   }
+});
+
+app.get('/auth/status', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ authenticated: Boolean(req.session.googleTokens?.access_token) });
+});
+
+app.post('/auth/logout', requireSameOrigin, (req, res) => {
+  req.session.destroy(error => {
+    if (error) {
+      console.error('セッション終了エラー:', error.message);
+      return res.status(500).json({ error: 'サインアウトに失敗しました' });
+    }
+    res.clearCookie('connect.sid', {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production'
+    });
+    res.status(204).end();
+  });
+});
+
+app.use('/api', requireSameOrigin, (req, res, next) => {
+  const tokens = req.session.googleTokens;
+  if (!tokens?.access_token) {
+    return res.status(401).json({ error: 'Google認証が必要です' });
+  }
+
+  const oauth2Client = createOAuthClient();
+  oauth2Client.setCredentials(tokens);
+  req.drive = google.drive({ version: 'v3', auth: oauth2Client });
+  req.sheets = google.sheets({ version: 'v4', auth: oauth2Client });
+  next();
 });
 
 // ルートフォルダ一覧取得
@@ -128,7 +165,7 @@ app.get('/api/folders', async (req, res) => {
     
     // マイドライブのルートフォルダを取得
     console.log('🔍 マイドライブのルートフォルダを検索中...');
-    const myDriveResponse = await drive.files.list({
+    const myDriveResponse = await req.drive.files.list({
       q: "mimeType='application/vnd.google-apps.folder' and trashed=false and 'root' in parents",
       pageSize: 1000,
       fields: 'files(id,name,parents,modifiedTime)',
@@ -141,7 +178,7 @@ app.get('/api/folders', async (req, res) => {
     console.log('🔍 共有ドライブのフォルダを検索中...');
     let sharedDriveFolders = [];
     try {
-      const sharedDrivesResponse = await drive.drives.list({
+      const sharedDrivesResponse = await req.drive.drives.list({
         pageSize: 100,
         fields: 'drives(id,name)'
       });
@@ -163,7 +200,7 @@ app.get('/api/folders', async (req, res) => {
     
     // 自分と共有されているフォルダ（親フォルダがないもの）を取得
     console.log('🔍 共有フォルダを検索中...');
-    const sharedFoldersResponse = await drive.files.list({
+    const sharedFoldersResponse = await req.drive.files.list({
       q: "mimeType='application/vnd.google-apps.folder' and trashed=false and sharedWithMe=true",
       pageSize: 1000,
       fields: 'files(id,name,parents,modifiedTime,shared,owners)',
@@ -218,7 +255,7 @@ app.get('/api/folders/:parentId/subfolders', async (req, res) => {
       // まず通常のフォルダとして処理
       console.log(`🔍 クエリ: '${parentId}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`);
       
-      const response = await drive.files.list({
+      const response = await req.drive.files.list({
         q: `'${parentId}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`,
         pageSize: 1000,
         fields: 'files(id,name,parents,modifiedTime,driveId)',
@@ -235,7 +272,7 @@ app.get('/api/folders/:parentId/subfolders', async (req, res) => {
       
       // 共有ドライブのルートフォルダを取得
       try {
-        const sharedDriveResponse = await drive.files.list({
+        const sharedDriveResponse = await req.drive.files.list({
           q: `mimeType='application/vnd.google-apps.folder' and trashed=false`,
           pageSize: 1000,
           fields: 'files(id,name,parents,modifiedTime)',
@@ -280,7 +317,7 @@ app.get('/api/folders/:folderId/info', async (req, res) => {
   const { folderId } = req.params;
   
   try {
-    const response = await drive.files.get({
+    const response = await req.drive.files.get({
       fileId: folderId,
       fields: 'id,name,parents,driveId',
       supportsAllDrives: true
@@ -293,7 +330,7 @@ app.get('/api/folders/:folderId/info', async (req, res) => {
     // 最大10階層まで遡る（無限ループ防止）
     for (let i = 0; i < 10 && currentFolder.parents && currentFolder.parents[0] !== 'root'; i++) {
       try {
-        const parentResponse = await drive.files.get({
+        const parentResponse = await req.drive.files.get({
           fileId: currentFolder.parents[0],
           fields: 'id,name,parents',
           supportsAllDrives: true
@@ -328,7 +365,7 @@ app.get('/api/folders/:folderId/photos', async (req, res) => {
     
     console.log(`🔍 クエリ: ${query}`);
     
-    const response = await drive.files.list({
+    const response = await req.drive.files.list({
       q: query,
       pageSize: 1000,
       fields: 'files(id,name,size,modifiedTime,webViewLink)',
@@ -367,7 +404,7 @@ app.get('/api/folders/:folderId/spreadsheets', async (req, res) => {
     console.log(`🔍 Excelクエリ: ${excelQuery}`);
     
     // スプレッドシートを取得
-    const spreadsheetResponse = await drive.files.list({
+    const spreadsheetResponse = await req.drive.files.list({
       q: spreadsheetQuery,
       pageSize: 1000,
       fields: 'files(id,name,modifiedTime,webViewLink,mimeType)',
@@ -377,7 +414,7 @@ app.get('/api/folders/:folderId/spreadsheets', async (req, res) => {
     });
     
     // Excelファイルを取得
-    const excelResponse = await drive.files.list({
+    const excelResponse = await req.drive.files.list({
       q: excelQuery,
       pageSize: 1000,
       fields: 'files(id,name,modifiedTime,webViewLink,mimeType)',
@@ -412,7 +449,7 @@ app.get('/api/folders/:folderId/spreadsheets', async (req, res) => {
 });
 
 // 写真ファイルの共有リンク取得（個別）
-app.get('/api/files/:fileId/sharelink', async (req, res) => {
+app.post('/api/files/:fileId/sharelink', async (req, res) => {
   const { fileId } = req.params;
   
   try {
@@ -425,7 +462,7 @@ app.get('/api/files/:fileId/sharelink', async (req, res) => {
     
     while (retryCount < maxRetries) {
       try {
-        const response = await drive.files.get({
+        const response = await req.drive.files.get({
           fileId: fileId,
           fields: 'id,name,webViewLink,permissions'
         });
@@ -457,7 +494,7 @@ app.get('/api/files/:fileId/sharelink', async (req, res) => {
       
       try {
         // ファイルを「リンクを知っている全員が閲覧可能」に設定
-        await drive.permissions.create({
+        await req.drive.permissions.create({
           fileId: fileId,
           requestBody: {
             role: 'reader',
@@ -468,7 +505,7 @@ app.get('/api/files/:fileId/sharelink', async (req, res) => {
         console.log('✅ 共有設定完了: リンクを知っている全員が閲覧可能');
         
         // 再度ファイル情報を取得
-        const updatedResponse = await drive.files.get({
+        const updatedResponse = await req.drive.files.get({
           fileId: fileId,
           fields: 'id,name,webViewLink'
         });
@@ -528,7 +565,7 @@ app.get('/api/files/:fileId/sharelink', async (req, res) => {
 // スプレッドシート一覧取得
 app.get('/api/spreadsheets', async (req, res) => {
   try {
-    const response = await drive.files.list({
+    const response = await req.drive.files.list({
       q: "mimeType='application/vnd.google-apps.spreadsheet' and trashed=false",
       pageSize: 100,
       fields: 'files(id,name,modifiedTime,owners)',
@@ -607,7 +644,7 @@ app.get('/api/files/:fileId/excel-content', async (req, res) => {
     console.log(`📥 Excelファイルダウンロード開始 (fileId: ${fileId})`);
     
     // ファイルをバイナリとしてダウンロード
-    const response = await drive.files.get({
+    const response = await req.drive.files.get({
       fileId: fileId,
       alt: 'media'
     }, {
@@ -643,7 +680,7 @@ app.get('/api/spreadsheets/:spreadsheetId/sheets/:sheetName/data', async (req, r
     console.log(`📡 シートデータ取得リクエスト: スプレッドシートID=${spreadsheetId}, シート名=${sheetName}`);
     
     // シートのデータを取得
-    const response = await sheets.spreadsheets.values.get({
+    const response = await req.sheets.spreadsheets.values.get({
       spreadsheetId,
       range: `${sheetName}`,
       valueRenderOption: 'UNFORMATTED_VALUE'
@@ -676,16 +713,16 @@ app.get('/api/spreadsheets/:spreadsheetId/headers', async (req, res) => {
     console.log(`📡 ヘッダー取得リクエスト: スプレッドシートID=${spreadsheetId}`);
     
     // スプレッドシートのメタデータを取得して一番左のシート名を取得
-    const metadataResponse = await sheets.spreadsheets.get({
+    const metadataResponse = await req.sheets.spreadsheets.get({
       spreadsheetId,
       fields: 'sheets.properties.title,sheets.properties.sheetId'
     });
-    
+
     const firstSheetName = metadataResponse.data.sheets[0].properties.title;
     console.log(`📡 一番左のシート名: ${firstSheetName}`);
     
     // 1行目（ヘッダー行）を取得
-    const headerResponse = await sheets.spreadsheets.values.get({
+    const headerResponse = await req.sheets.spreadsheets.values.get({
       spreadsheetId,
       range: `${firstSheetName}!1:1`,
       valueRenderOption: 'UNFORMATTED_VALUE'
@@ -697,7 +734,7 @@ app.get('/api/spreadsheets/:spreadsheetId/headers', async (req, res) => {
     // データ行数を取得（現在のデータ範囲を特定）
     let dataRowCount = 0;
     try {
-      const dataResponse = await sheets.spreadsheets.values.get({
+      const dataResponse = await req.sheets.spreadsheets.values.get({
         spreadsheetId,
         range: `${firstSheetName}!A:A`,
         valueRenderOption: 'UNFORMATTED_VALUE'
@@ -735,12 +772,13 @@ app.post('/api/spreadsheets/:spreadsheetId/write-advanced', async (req, res) => 
     console.log(`📡 列マッピング:`, columnMapping);
     
     // スプレッドシートのメタデータを取得して一番左のシート名を取得
-    const metadataResponse = await sheets.spreadsheets.get({
+    const metadataResponse = await req.sheets.spreadsheets.get({
       spreadsheetId,
-      fields: 'sheets.properties.title,sheets.properties.sheetId'
+      fields: 'sheets.properties.title,sheets.properties.sheetId,sheets.properties.gridProperties'
     });
-    
-    const firstSheetName = metadataResponse.data.sheets[0].properties.title;
+
+    const firstSheet = metadataResponse.data.sheets[0];
+    const firstSheetName = firstSheet.properties.title;
     console.log(`📡 書き込み対象シート: ${firstSheetName}`);
     
     // 入力検証
@@ -753,7 +791,7 @@ app.post('/api/spreadsheets/:spreadsheetId/write-advanced', async (req, res) => 
     }
     
     // ヘッダー行を取得
-    const headerResponse = await sheets.spreadsheets.values.get({
+    const headerResponse = await req.sheets.spreadsheets.values.get({
       spreadsheetId,
       range: `${firstSheetName}!1:1`,
       valueRenderOption: 'UNFORMATTED_VALUE'
@@ -769,7 +807,7 @@ app.post('/api/spreadsheets/:spreadsheetId/write-advanced', async (req, res) => 
     if (partColumnIndex !== -1 && partColumnIndex < headers.length) {
       const partColumnLetter = String.fromCharCode(65 + partColumnIndex);
       try {
-        const partColumnResponse = await sheets.spreadsheets.values.get({
+        const partColumnResponse = await req.sheets.spreadsheets.values.get({
           spreadsheetId,
           range: `${firstSheetName}!${partColumnLetter}:${partColumnLetter}`,
           valueRenderOption: 'UNFORMATTED_VALUE'
@@ -813,6 +851,27 @@ app.post('/api/spreadsheets/:spreadsheetId/write-advanced', async (req, res) => 
     console.log(`📡 書き込みリクエスト数: ${updateRequests.length}`);
     
     if (updateRequests.length > 0) {
+      const lastRow = startRow + data.length - 1;
+      const currentRowCount = firstSheet.properties.gridProperties?.rowCount || 0;
+
+      // Google Sheetsの初期行数を超える場合は、書き込み前に必要な行を追加する。
+      if (lastRow > currentRowCount) {
+        const rowsToAdd = lastRow - currentRowCount;
+        console.log(`📡 シートの行数を拡張: ${currentRowCount}行 -> ${lastRow}行 (+${rowsToAdd}行)`);
+        await req.sheets.spreadsheets.batchUpdate({
+          spreadsheetId,
+          resource: {
+            requests: [{
+              appendDimension: {
+                sheetId: firstSheet.properties.sheetId,
+                dimension: 'ROWS',
+                length: rowsToAdd
+              }
+            }]
+          }
+        });
+      }
+
       const batchUpdateRequest = {
         spreadsheetId,
         resource: {
@@ -821,7 +880,7 @@ app.post('/api/spreadsheets/:spreadsheetId/write-advanced', async (req, res) => 
         }
       };
       
-      const result = await sheets.spreadsheets.values.batchUpdate(batchUpdateRequest);
+      const result = await req.sheets.spreadsheets.values.batchUpdate(batchUpdateRequest);
       console.log(`📡 書き込み完了: ${result.data.totalUpdatedCells}セル更新`);
       
       res.json({
@@ -855,7 +914,7 @@ app.post('/api/spreadsheets/:spreadsheetId/write', async (req, res) => {
   
   try {
     // スプレッドシートのメタデータを取得して一番左のシート名を取得
-    const metadataResponse = await sheets.spreadsheets.get({
+    const metadataResponse = await req.sheets.spreadsheets.get({
       spreadsheetId,
       fields: 'sheets.properties.title,sheets.properties.sheetId'
     });
@@ -864,9 +923,9 @@ app.post('/api/spreadsheets/:spreadsheetId/write', async (req, res) => {
     console.log(`📡 書き込み対象シート: ${firstSheetName}`);
     
     // 既存データの確認
-    const existingResponse = await sheets.spreadsheets.values.get({
+    const existingResponse = await req.sheets.spreadsheets.values.get({
       spreadsheetId,
-      range: `${firstSheetName}!A2:G1000`,
+      range: `${firstSheetName}!A2:G`,
       valueRenderOption: 'UNFORMATTED_VALUE'
     });
     
@@ -887,7 +946,7 @@ app.post('/api/spreadsheets/:spreadsheetId/write', async (req, res) => {
       }
     };
     
-    const result = await sheets.spreadsheets.values.batchUpdate(batchUpdateRequest);
+    const result = await req.sheets.spreadsheets.values.batchUpdate(batchUpdateRequest);
     
     res.json({
       success: true,
@@ -942,7 +1001,7 @@ app.post('/api/spreadsheets/:spreadsheetId/set-hyperlink', async (req, res) => {
     // シート名が指定されていない場合、最初のシートを使用
     let targetSheetName = sheetName;
     if (!targetSheetName) {
-      const initialMetadataResponse = await sheets.spreadsheets.get({
+      const initialMetadataResponse = await req.sheets.spreadsheets.get({
         spreadsheetId,
         fields: 'sheets.properties.title'
       });
@@ -952,7 +1011,7 @@ app.post('/api/spreadsheets/:spreadsheetId/set-hyperlink', async (req, res) => {
     console.log(`🔗 対象シート名: ${targetSheetName}`);
     
     // シートIDを取得
-    const sheetMetadataResponse = await sheets.spreadsheets.get({
+    const sheetMetadataResponse = await req.sheets.spreadsheets.get({
       spreadsheetId,
       fields: 'sheets.properties'
     });
@@ -997,7 +1056,7 @@ app.post('/api/spreadsheets/:spreadsheetId/set-hyperlink', async (req, res) => {
     // 現在のセルの値を取得
     let currentCellValue = displayText || '';
     try {
-      const currentValueResponse = await sheets.spreadsheets.values.get({
+      const currentValueResponse = await req.sheets.spreadsheets.values.get({
         spreadsheetId,
         range: `${targetSheetName}!${cellAddress}`,
         valueRenderOption: 'UNFORMATTED_VALUE'
@@ -1043,7 +1102,7 @@ app.post('/api/spreadsheets/:spreadsheetId/set-hyperlink', async (req, res) => {
     }];
     
     // シートIDを取得
-    const metadataResponse = await sheets.spreadsheets.get({
+    const metadataResponse = await req.sheets.spreadsheets.get({
       spreadsheetId,
       fields: 'sheets.properties'
     });
@@ -1084,7 +1143,7 @@ app.post('/api/spreadsheets/:spreadsheetId/set-hyperlink', async (req, res) => {
     
     while (retryCount < maxRetries) {
       try {
-        result = await sheets.spreadsheets.batchUpdate(batchUpdateRequest);
+        result = await req.sheets.spreadsheets.batchUpdate(batchUpdateRequest);
         console.log(`✅ ハイパーリンク設定成功 (試行回数: ${retryCount + 1}): ${cellAddress} -> ${url}`);
         break;
       } catch (retryError) {
@@ -1139,7 +1198,7 @@ app.post('/api/spreadsheets/:spreadsheetId/set-hyperlink', async (req, res) => {
 });
 
 // サーバー起動
-app.listen(PORT, () => {
+app.listen(PORT, 'localhost', () => {
   console.log(`🚀 サーバーが起動しました: http://localhost:${PORT}`);
   console.log(`📁 静的ファイルは public/ ディレクトリから提供されます`);
 });

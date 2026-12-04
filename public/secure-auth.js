@@ -10,7 +10,7 @@ class SecureAuthManager {
         try {
             console.log('セキュア認証システムを初期化中...');
             this.setupEventListeners();
-            this.checkAuthStatus();
+            await this.checkAuthStatus();
         } catch (error) {
             console.error('認証システムの初期化に失敗しました:', error);
             showError('認証システムの初期化に失敗しました: ' + error.message);
@@ -50,34 +50,42 @@ class SecureAuthManager {
         }
     }
 
-    checkAuthStatus() {
-        // セッションストレージから認証状態を確認
-        const authData = sessionStorage.getItem('auth_data');
-        if (authData) {
-            try {
-                const { isAuthenticated, timestamp } = JSON.parse(authData);
-                const now = new Date().getTime();
-                const oneHour = 60 * 60 * 1000;
-                
-                if (isAuthenticated && (now - timestamp) < oneHour) {
-                    this.isAuthenticated = true;
-                    this.updateAuthUI(true);
-                    return;
-                }
-            } catch (e) {
-                sessionStorage.removeItem('auth_data');
+    async checkAuthStatus() {
+        try {
+            const response = await fetch(`${CONFIG.API_BASE_URL}/auth/status`, {
+                credentials: 'include'
+            });
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}`);
             }
+
+            const { authenticated } = await response.json();
+            this.isAuthenticated = authenticated === true;
+            this.updateAuthUI(this.isAuthenticated);
+            return this.isAuthenticated;
+        } catch (error) {
+            this.isAuthenticated = false;
+            this.updateAuthUI(false);
+            console.error('認証状態の確認に失敗しました:', error);
+            showError('認証状態を確認できませんでした: ' + error.message);
+            return false;
         }
-        
-        this.updateAuthUI(false);
     }
 
     async signIn() {
         try {
             showStatus('認証URLを取得中...', 'info');
             
-            const response = await fetch(`${CONFIG.API_BASE_URL}/auth/url`);
+            const response = await fetch(`${CONFIG.API_BASE_URL}/auth/url`, {
+                credentials: 'include'
+            });
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}`);
+            }
             const { authUrl } = await response.json();
+            if (typeof authUrl !== 'string') {
+                throw new Error('認証URLが正しくありません');
+            }
             
             // 新しいウィンドウで認証ページを開く
             window.location.href = authUrl;
@@ -88,32 +96,35 @@ class SecureAuthManager {
         }
     }
 
-    handleAuthSuccess() {
-        this.isAuthenticated = true;
-        
-        // セッションストレージに認証状態を保存
-        const authData = {
-            isAuthenticated: true,
-            timestamp: new Date().getTime()
-        };
-        sessionStorage.setItem('auth_data', JSON.stringify(authData));
-        
-        this.updateAuthUI(true);
+    async handleAuthSuccess() {
+        if (!await this.checkAuthStatus()) {
+            showError('認証状態を確認できませんでした。もう一度認証してください。');
+            return;
+        }
+
         showStatus('認証が完了しました', 'success');
         
         // URLをクリーンアップ
         window.history.replaceState({}, document.title, window.location.pathname);
     }
 
-    signOut() {
-        this.isAuthenticated = false;
-        this.accessToken = null;
-        
-        // セッションストレージをクリア
-        sessionStorage.removeItem('auth_data');
-        
-        this.updateAuthUI(false);
-        showStatus('サインアウトしました', 'info');
+    async signOut() {
+        try {
+            const response = await fetch(`${CONFIG.API_BASE_URL}/auth/logout`, {
+                method: 'POST',
+                credentials: 'include'
+            });
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}`);
+            }
+
+            this.isAuthenticated = false;
+            this.updateAuthUI(false);
+            showStatus('サインアウトしました', 'info');
+        } catch (error) {
+            console.error('サインアウトエラー:', error);
+            showError('サインアウトに失敗しました: ' + error.message);
+        }
     }
 
     updateAuthUI(isAuthenticated) {
@@ -152,8 +163,10 @@ class SecureAuthManager {
 // グローバル関数
 function showStatus(message, type = 'info') {
     const authStatus = document.getElementById('auth-status');
-    const className = `status-${type}`;
-    authStatus.innerHTML = `<div class="${className}">${message}</div>`;
+    const statusElement = document.createElement('div');
+    statusElement.className = `status-${type}`;
+    statusElement.textContent = message;
+    authStatus.replaceChildren(statusElement);
 }
 
 function showError(message) {
