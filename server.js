@@ -1,7 +1,5 @@
 const express = require('express');
 const session = require('express-session');
-const multer = require('multer');
-const ExcelJS = require('exceljs');
 const { google } = require('googleapis');
 const crypto = require('crypto');
 require('dotenv').config({ quiet: true });
@@ -32,10 +30,6 @@ app.use(session({
   }
 }));
 app.use(express.static('public')); // フロントエンドファイルを提供
-
-// multerの設定（メモリーストレージ）
-const storage = multer.memoryStorage();
-const upload = multer({ storage: storage, limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
 
 // Google APIs設定
 console.log('🔧 OAuth2Client初期化中...');
@@ -583,63 +577,6 @@ app.get('/api/spreadsheets', async (req, res) => {
   } catch (error) {
     console.error('スプレッドシート取得エラー:', error);
     res.status(500).json({ error: 'スプレッドシートの取得に失敗しました' });
-  }
-});
-
-// Excelファイル処理エンドポイント
-app.post('/api/process-excel', upload.single('excelFile'), async (req, res) => {
-  try {
-    if (!req.file) {
-      return res.status(400).json({ 
-        success: false, 
-        error: 'Excelファイルがアップロードされていません' 
-      });
-    }
-
-    console.log(`📁 Excelファイル処理開始: ${req.file.originalname}`);
-    
-    // ExcelJSでExcelファイルをBufferから読み込み
-    const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(req.file.buffer);
-    
-    const worksheet = workbook.worksheets[0]; // 最初のシートを使用
-    
-    // JSONに変換
-    const jsonData = [];
-    worksheet.eachRow((row, rowNumber) => {
-      const rowData = [];
-      row.eachCell((cell, colNumber) => {
-        rowData[colNumber - 1] = cell.value;
-      });
-      jsonData.push(rowData);
-    });
-    
-    // IDマッピングテーブルを作成
-    const mapping = {};
-    for (let i = 1; i < jsonData.length; i++) { // 1行目はヘッダーなのでスキップ
-      const row = jsonData[i];
-      if (row[0] && row[1]) { // ID列と名前列が両方存在する場合
-        mapping[row[0].toString()] = row[1].toString();
-      }
-    }
-    
-    console.log(`📁 マッピングテーブル作成完了: ${Object.keys(mapping).length}件`);
-    console.log(`📁 マッピング例:`, Object.entries(mapping).slice(0, 3));
-    
-    res.json({
-      success: true,
-      mapping: mapping,
-      fileName: req.file.originalname,
-      recordCount: Object.keys(mapping).length
-    });
-    
-  } catch (error) {
-    console.error('Excelファイル処理エラー:', error);
-    res.status(500).json({ 
-      success: false, 
-      error: 'Excelファイルの処理に失敗しました',
-      details: error.message 
-    });
   }
 });
 

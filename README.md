@@ -126,20 +126,15 @@ VSCode では `start_server.py` を開いて実行ボタン（▶）をクリッ
 {
   "engines": { "node": ">=24" },
   "dependencies": {
-    "cors": "^2.8.6",
     "dotenv": "^18.0.9",
-    "exceljs": "^4.4.0",
     "express": "^5.3.0",
-    "googleapis": "^188.0.0",
-    "multer": "^2.5.0"
-  },
-  "overrides": {
-    "uuid": "^11.1.1"
+    "express-session": "^1.18.2",
+    "googleapis": "^188.0.0"
   }
 }
 ```
 
-`overrides` は exceljs が依存する uuid の脆弱性対策です。
+IDマスターの Excel ファイルは、ブラウザ側で ExcelJS（CDN から読み込み、SRI で改ざんを検証）を使って読み込みます。サーバー側では Excel を解析しません。
 
 ### カスタマイズ
 
@@ -155,7 +150,7 @@ VSCode では `start_server.py` を開いて実行ボタン（▶）をクリッ
 
 - OAuth クライアントシークレットはサーバー側の環境変数でのみ管理し、フロントエンドに露出しない
 - Google API の呼び出しはすべてサーバー経由
-- Excel 処理には ExcelJS を使用（脆弱性のあった xlsx ライブラリから移行済み）
+- Excel 処理はブラウザ側の ExcelJS で実施（CDN の読み込みは SRI で改ざんを検証）
 - セッションは1時間でタイムアウト
 
 定期的に `pixi run audit` で脆弱性を確認してください。監査項目・インシデント対応は [SECURITY_CHECKLIST.md](SECURITY_CHECKLIST.md) を参照。
@@ -184,6 +179,8 @@ VSCode では `start_server.py` を開いて実行ボタン（▶）をクリッ
 - 🚫 P区分写真は処理対象外として無視（形式エラーにも数えない）
 - ✅ M区分写真にも重量・単位・特記事項の形式チェックを適用
 - 🗑️ P/M ペアの対応付け処理を削除
+- 🛡️ 未使用の Excel アップロード API（`/api/process-excel`）を削除し、サーバーの依存から exceljs・multer を除去（npm audit の警告 9件 → 2件、残りは開発用 nodemon のみ）
+- 🛡️ CDN から読み込む ExcelJS に SRI（integrity 属性）を追加、未使用の Google API スクリプト読み込みを削除
 
 ### 2026年12月4日 - 単位換算・大容量シート・認証セキュリティ対応
 - ⚖️ `oz`（オンス）と`ozt`（トロイオンス）に対応し、g・kgへ換算

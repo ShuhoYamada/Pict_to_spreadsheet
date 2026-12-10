@@ -24,9 +24,10 @@
 - ✅ **バックエンド経由API**: 直接API呼び出しを排除
 
 ### 4. ライブラリ・依存関係
-- ✅ **ExcelJS**: Excel処理に使用
+- ✅ **ExcelJS**: ブラウザ側でのExcel処理に使用（CDN 読み込みに SRI を設定）
+- ✅ **最小限の依存**: サーバーの依存は dotenv / express / express-session / googleapis のみ
 - ✅ **npm audit**: 定期的な脆弱性スキャン実施
-- ⚠️ **監査結果**: 推移的依存関係のuuidにmoderate警告が残存
+- ⚠️ **監査結果**: 開発用 nodemon 配下の minimatch に moderate 警告 2件（実行時には使われない）
 - ✅ **信頼できるパッケージ**: Google公式ライブラリ使用
 
 ### 5. エラーハンドリング
@@ -36,9 +37,9 @@
 - ✅ **フォールバック**: エラー時の安全な処理
 
 ### 6. ファイル処理
-- ✅ **ExcelJS**: メモリ内処理（一時ファイル不使用）
+- ✅ **ExcelJS**: ブラウザ内のメモリで処理（一時ファイル不使用）
 - ✅ **ファイル形式検証**: 拡張子チェック（.xlsx）
-- ✅ **アップロードサイズ制限**: 10 MB、1ファイルまで
+- ✅ **アップロード受付なし**: サーバーはファイルのアップロードを受け付けない（Excel は Google ドライブから取得）
 - ✅ **型チェック**: ArrayBuffer、Blobの検証
 
 ### 7. Google API使用
@@ -194,7 +195,7 @@ pixi run check
 ## ✅ セキュリティチェックリスト（デプロイ前）
 
 - [x] `.env`ファイルがGit管理から除外されている
-- [ ] `pixi run audit`で脆弱性がない（2026/12/10時点: exceljs 配下に 9件残存）
+- [ ] `pixi run audit`で脆弱性がない（2026/12/10時点: 開発用 nodemon 配下に moderate 2件のみ）
 - [x] すべてのAPIエンドポイントに入力検証がある
 - [x] XSS対策が実装されている
 - [ ] HTTPS通信が有効（本番環境）
@@ -209,9 +210,12 @@ pixi run check
 
 ```bash
 $ pixi run audit
-9 vulnerabilities (7 moderate, 2 high)
-# すべて exceljs の依存（glob / minimatch / unzipper / archiver など）
-# npm audit fix --force は exceljs@1.7.0 への破壊的ダウングレードになるため未適用
+2 moderate severity vulnerabilities
+# minimatch（nodemon 経由。開発時の自動再起動にのみ使用）
+
+修正済み脆弱性（2026/12/10）:
+- exceljs 配下の unzipper / archiver / glob など 7件（high 2件を含む）
+  → 未使用の /api/process-excel を削除し、サーバー依存から exceljs・multer を除去して解消
 
 修正済み脆弱性（2026/10/26）:
 - uuid: <11.1.1 → 11.1.1（moderate、exceljs 経由。package.json の overrides で対応）
@@ -224,7 +228,7 @@ $ pixi run audit
 - express: 4.0.0-4.21.2 → 4.21.2以上（high severity）
 ```
 
-残る警告はすべて ExcelJS の依存ライブラリに関するものです。`npm audit fix --force` は ExcelJS を古い版へ戻す破壊的変更になるため適用していません。`overrides` での個別更新や ExcelJS の更新版を確認し、依存関係の更新後に再監査してください。
+残る警告は開発用の nodemon が使う minimatch のみで、`pixi run start` での通常運用には含まれません。`npm audit fix --force` は nodemon を古い版へ戻すため適用していません。nodemon の更新版が出たら更新し、再監査してください。
 
 ## 📚 参考資料
 
