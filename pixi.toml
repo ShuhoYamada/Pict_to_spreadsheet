@@ -1,0 +1,22 @@
+[workspace]
+name = "photo-file-manager"
+version = "2.5.0"
+description = "Googleドライブの写真ファイルを解析しGoogleスプレッドシートに整理するWebアプリケーション"
+channels = ["conda-forge"]
+platforms = ["osx-arm64", "osx-64", "linux-64", "win-64"]
+
+[dependencies]
+nodejs = "24.*"
+python = "3.12.*"
+
+[tasks]
+# npm 依存関係のインストール（package.json が変わったときだけ再実行）
+install = { cmd = "npm install", inputs = ["package.json"], outputs = ["node_modules/.package-lock.json"], description = "npm 依存関係をインストール" }
+
+start = { cmd = "node server.js", depends-on = ["install"], description = "サーバーを起動" }
+dev = { cmd = "npx nodemon server.js", depends-on = ["install"], description = "ファイル変更を監視してサーバーを起動" }
+launch = { cmd = "python start_server.py", description = "依存チェック・ポート解放・ブラウザ起動付きでサーバーを起動" }
+
+audit = { cmd = "npm audit", depends-on = ["install"], description = "依存関係の脆弱性スキャン" }
+audit-fix = { cmd = "npm audit fix", depends-on = ["install"], description = "脆弱性の安全な修正を適用" }
+check = { cmd = "node -e \"const fs=require('fs'),cp=require('child_process');const files=['server.js','auth.js','drive-api.js','sheets-api.js',...fs.readdirSync('public').filter(f=>f.endsWith('.js')).map(f=>'public/'+f)];for(const f of files){cp.execFileSync(process.execPath,['--check',f],{stdio:'inherit'});console.log('OK',f)}\"", description = "JavaScript の構文チェック" }

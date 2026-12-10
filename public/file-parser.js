@@ -1,11 +1,19 @@
+// 単位 → グラム換算係数
+// oz: 常用オンス（アボワデュポワ）、ozt: トロイオンス（貴金属用）
+const UNIT_TO_GRAMS = {
+    g: 1,
+    kg: 1000,
+    oz: 28.349523125,
+    ozt: 31.1034768
+};
+
 // ファイル名解析クラス - 新仕様対応
 class FileNameParser {
     constructor() {
         // 仕様: 番号_部品名_重量_単位_素材ID_加工ID_実施者ID_写真区分_特記事項.拡張子
-        // 例: 001_ねじ_10.1_g_st01_pr01_N01_P_0.jpg
-        // 番号は無視して処理、残りの8項目を使用
+        // 例: 001_ねじ_10.1_g_st01_pr01_N01_M_0.jpg
         // 特記事項は必須項目
-        // 写真区分がMの場合は処理対象外、Pの場合のみ処理対象
+        // 写真区分がMの場合のみ処理対象。P区分は廃止のため無視する
     }
 
     // ファイル名を解析
@@ -44,39 +52,21 @@ class FileNameParser {
             if (!photoType || (photoType.toLowerCase() !== 'p' && photoType.toLowerCase() !== 'm')) {
                 return {
                     isValid: false,
-                    error: '写真区分は「P」または「M」である必要があります',
+                    error: '写真区分は「M」である必要があります',
                     fileName: fileName,
                     parts: parts,
                     photoType: photoType
                 };
             }
 
-            // 写真区分がMの場合の処理を変更：ハイパーリンク設定のため処理対象とする
-            if (photoType.toLowerCase() === 'm') {
+            // P区分は廃止：処理対象外として無視する（形式エラーにも数えない）
+            if (photoType.toLowerCase() === 'p') {
                 return {
                     isValid: true,
-                    shouldSkip: false, // ハイパーリンク設定のため処理対象に含める
-                    isPhotoTypeM: true, // M区分であることを示すフラグ
-                    skipReason: 'M区分：ハイパーリンク設定対象',
+                    shouldSkip: true,
+                    skipReason: 'P区分は廃止のため対象外',
                     fileName: fileName,
-                    number: parseInt(number) || 0,  // 番号を数値として保存
-                    numberString: number,           // 元の文字列も保持
-                    partName: partName,
-                    weight: parseFloat(weight) || 0,
-                    weightString: weight,
-                    unit: unit.toLowerCase(),
-                    materialId: materialId,
-                    processId: processId,
-                    implementerId: implementerId,
-                    photoType: photoType.toLowerCase(),
-                    notes: notes,
-                    parts: parts,
-                    parsedAt: new Date(),
-                    // 単位変換用の重量値を事前計算
-                    weightInGrams: unit.toLowerCase() === 'kg' ? (parseFloat(weight) || 0) * 1000 : (parseFloat(weight) || 0),
-                    weightInKilograms: unit.toLowerCase() === 'g' ? (parseFloat(weight) || 0) / 1000 : (parseFloat(weight) || 0),
-                    // 特記事項の変換（M区分でも設定）
-                    notesText: notes === '0' ? '-' : 'あり'
+                    photoType: 'p'
                 };
             }
 
@@ -102,11 +92,11 @@ class FileNameParser {
             }
 
             // 単位の妥当性チェック（サポートする単位）
-            const validUnits = ['g', 'kg'];
-            if (!validUnits.includes(unit.toLowerCase())) {
+            const unitFactor = UNIT_TO_GRAMS[unit.toLowerCase()];
+            if (unitFactor === undefined) {
                 return {
                     isValid: false,
-                    error: `単位は「g」または「kg」である必要があります（現在: ${unit}）`,
+                    error: `単位は「g」「kg」「oz」「ozt」のいずれかである必要があります（現在: ${unit}）`,
                     fileName: fileName,
                     parts: parts
                 };
@@ -141,8 +131,8 @@ class FileNameParser {
                 parts: parts,
                 parsedAt: new Date(),
                 // 単位変換用の重量値を事前計算
-                weightInGrams: unit.toLowerCase() === 'kg' ? weightNum * 1000 : weightNum,
-                weightInKilograms: unit.toLowerCase() === 'g' ? weightNum / 1000 : weightNum,
+                weightInGrams: weightNum * unitFactor,
+                weightInKilograms: weightNum * unitFactor / 1000,
                 // 特記事項の変換
                 notesText: notes === '0' ? '-' : 'あり'
             };
@@ -162,6 +152,7 @@ class FileNameParser {
         const results = {
             valid: [],
             invalid: [],
+            skipped: [],
             summary: {
                 total: files.length,
                 validCount: 0,
@@ -173,7 +164,9 @@ class FileNameParser {
             const parsed = this.parseFileName(file.name);
             parsed.fileInfo = file; // 元のファイル情報も保持
             
-            if (parsed.isValid) {
+            if (parsed.isValid && parsed.shouldSkip) {
+                results.skipped.push(parsed);
+            } else if (parsed.isValid) {
                 results.valid.push(parsed);
                 results.summary.validCount++;
             } else {

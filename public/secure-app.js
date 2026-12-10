@@ -41,7 +41,13 @@ class SecurePhotoFileManagerApp {
     async validateConfig() {
         try {
             const response = await fetch(`${CONFIG.API_BASE_URL}/health`);
-            return response.ok;
+            if (!response.ok) return false;
+
+            const health = await response.json();
+            if (health.oauthConfigured === false) {
+                showConfigWarning();
+            }
+            return true;
         } catch (error) {
             console.error('バックエンドサーバーに接続できません:', error);
             showError('バックエンドサーバーに接続できません。開発者にお問い合わせください。');
@@ -134,12 +140,12 @@ class SecurePhotoFileManagerApp {
             }
 
             if (!mappingManager.isReady()) {
-                showError('対応表が選択されていません。素材ID対応表と加工ID対応表の両方を選択してください。');
+                showError('IDマスターが選択されていません。');
                 return;
             }
 
             // 処理開始
-            this.updateProcessingStatus('📋 ファイル名を解析中...', 10);
+            this.updateProcessingStatus('ファイル名を解析中...', 10);
             
             // 新仕様に基づく処理を実行
             const result = await apiManager.processAndWriteData(
@@ -150,7 +156,7 @@ class SecurePhotoFileManagerApp {
                 mappingManager.implementerMapping
             );
 
-            this.updateProcessingStatus('✅ 処理完了', 100);
+            this.updateProcessingStatus('処理が完了しました', 100);
 
             // 結果を表示
             this.showResults({
@@ -167,21 +173,19 @@ class SecurePhotoFileManagerApp {
             console.error('データ処理エラー:', error);
             hideProgress();
             showError(error.message);
-            this.updateProcessingStatus('❌ エラーが発生しました', 0);
+            this.updateProcessingStatus('エラーが発生しました', 0, 'error');
         }
     }
 
-    updateProcessingStatus(message, progress) {
+    updateProcessingStatus(message, progress, type = 'info') {
         showProgress(message, progress);
         
         const statusElement = document.getElementById('processing-status');
-        statusElement.className = 'status-message status-info';
-        statusElement.innerHTML = `
-            <div style="display: flex; align-items: center; gap: 10px;">
-                <span>${message}</span>
-                ${progress < 100 ? '<div class="loading-spinner"></div>' : ''}
-            </div>
-        `;
+        statusElement.className = 'status-message';
+        const statusIcon = type === 'error'
+            ? icon('x-circle')
+            : progress < 100 ? `<span class="loading-spinner">${icon('loader')}</span>` : icon('check-circle');
+        statusElement.innerHTML = `<div class="status-${type}">${statusIcon}<span>${message}</span></div>`;
     }
 
     showResults(results) {
@@ -189,70 +193,42 @@ class SecurePhotoFileManagerApp {
         const { folder, spreadsheet, result } = results;
 
         let resultsHTML = `
-            <h4>🎉 処理結果 (ハイパーリンク対応版)</h4>
-            
-            <div class="result-section" style="margin-bottom: 20px;">
-                <h5>🔒 セキュリティ情報</h5>
-                <p>✅ すべてのGoogle APIs通信はバックエンドサーバー経由で暗号化されています</p>
-                <p>✅ APIキーやアクセストークンはブラウザに露出されていません</p>
-                <p>✅ ID対応表はローカルファイルから安全に参照されています</p>
-                <p>✅ 写真ファイルのハイパーリンクが自動設定されました</p>
-            </div>
-
-            <div class="result-section" style="margin-bottom: 20px;">
-                <h5>📂 処理したフォルダ</h5>
-                <p><strong>${this.escapeHtml(folder.name)}</strong></p>
-            </div>
-
-            <div class="result-section" style="margin-bottom: 20px;">
-                <h5>📊 書き込み先スプレッドシート</h5>
-                <p><strong>${this.escapeHtml(spreadsheet.name)}</strong></p>
-            </div>
-
-            <div class="result-section" style="margin-bottom: 20px;">
-                <h5>📈 処理統計</h5>
-                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px;">
-                    <div class="stat-item">
-                        <div class="stat-number">${result.totalCount}</div>
-                        <div class="stat-label">総ファイル数</div>
-                    </div>
-                    <div class="stat-item">
-                        <div class="stat-number">${result.writtenCount}</div>
-                        <div class="stat-label">P区分書き込み</div>
-                    </div>
-                    <div class="stat-item">
-                        <div class="stat-number">${result.mTypeCount || 0}</div>
-                        <div class="stat-label">M区分処理</div>
-                    </div>
-                    <div class="stat-item">
-                        <div class="stat-number">${result.hyperlinkCount || 0}</div>
-                        <div class="stat-label">ハイパーリンク</div>
-                    </div>
-                    <div class="stat-item">
-                        <div class="stat-number">${result.invalidCount}</div>
-                        <div class="stat-label">形式エラー</div>
-                    </div>
+            <div class="stats-grid">
+                <div class="stat-item">
+                    <div class="stat-number">${result.totalCount}</div>
+                    <div class="stat-label">総ファイル数</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-number">${result.writtenCount}</div>
+                    <div class="stat-label">書き込み</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-number">${result.hyperlinkCount || 0}</div>
+                    <div class="stat-label">写真リンク</div>
+                </div>
+                <div class="stat-item ${result.invalidCount > 0 ? 'is-error' : ''}">
+                    <div class="stat-number">${result.invalidCount}</div>
+                    <div class="stat-label">形式エラー</div>
                 </div>
             </div>
 
-            <div class="result-section" style="margin-bottom: 20px;">
-                <h5>🔗 ハイパーリンク設定結果</h5>
-                <div style="background: #f0f9ff; padding: 15px; border-radius: 8px; border-left: 4px solid #0ea5e9;">
-                    <p><strong>P区分：</strong> 「構成部品」列にハイパーリンクを設定</p>
-                    <p><strong>M区分：</strong> 対応するP区分行の「素材」列にハイパーリンクを設定</p>
-                    <p><strong>設定完了：</strong> ${result.hyperlinkCount || 0} 個のハイパーリンク</p>
-                </div>
+            <div class="result-section">
+                <dl class="kv">
+                    <dt>フォルダ</dt><dd>${this.escapeHtml(folder.name)}</dd>
+                    <dt>書き込み先</dt><dd>${this.escapeHtml(spreadsheet.name)}</dd>
+                    <dt>写真リンク</dt><dd>「構成部品」列</dd>
+                </dl>
             </div>`;
 
         // ハイパーリンクエラーがある場合
         if (result.hyperlinkErrors && result.hyperlinkErrors.length > 0) {
             resultsHTML += `
-                <div class="result-section" style="margin-bottom: 20px;">
-                    <h5>⚠️ ハイパーリンク設定エラー</h5>
+                <div class="result-section">
+                    <h5>${icon('link')}写真リンクの設定に失敗したファイル</h5>
                     <div class="file-list">
                         ${result.hyperlinkErrors.map(error => 
                             `<div class="file-item error">
-                                <strong>📷 ${this.escapeHtml(error.fileName)} (${error.type})</strong>
+                                <strong>${icon('alert')}${this.escapeHtml(error.fileName)} (${this.escapeHtml(error.type)})</strong>
                                 <div class="error-message">${this.escapeHtml(error.error)}</div>
                             </div>`
                         ).join('')}
@@ -263,12 +239,12 @@ class SecurePhotoFileManagerApp {
         // エラーファイルの詳細
         if (result.invalidFiles && result.invalidFiles.length > 0) {
             resultsHTML += `
-                <div class="result-section" style="margin-bottom: 20px;">
-                    <h5>❌ 形式エラーファイル</h5>
+                <div class="result-section">
+                    <h5>${icon('x-circle')}ファイル名の形式エラー</h5>
                     <div class="file-list">
                         ${result.invalidFiles.map(file => 
                             `<div class="file-item error">
-                                <strong>📷 ${this.escapeHtml(file.fileName)}</strong>
+                                <strong>${icon('image')}${this.escapeHtml(file.fileName)}</strong>
                                 <div class="error-message">${this.escapeHtml(file.error)}</div>
                             </div>`
                         ).join('')}
@@ -276,30 +252,12 @@ class SecurePhotoFileManagerApp {
                 </div>`;
         }
 
-        resultsHTML += `
-            <div class="result-section">
-                <h5>🎯 新仕様処理内容</h5>
-                <ul>
-                    <li>✅ P区分ファイル：スプレッドシートにデータ書き込み ＋ 「構成部品」列にハイパーリンク設定</li>
-                    <li>✅ M区分ファイル：対応するP区分行の「素材」列にハイパーリンク設定</li>
-                    <li>✅ ID変換適用（素材ID→素材名、加工ID→加工方法名）</li>
-                    <li>✅ 単位変換適用（g ⇄ kg）</li>
-                    <li>✅ 特記事項変換適用（0→なし、1→あり）</li>
-                    <li>✅ Googleドライブ写真へのダイレクトリンク設定</li>
-                </ul>
-            </div>
-        `;
-
         resultsBox.innerHTML = resultsHTML;
         resultsBox.classList.add('active');
 
         const statusElement = document.getElementById('processing-status');
-        statusElement.className = 'status-message status-success';
-        statusElement.innerHTML = `
-            <div style="display: flex; align-items: center; gap: 10px;">
-                <span>✅ 処理完了！P区分${result.writtenCount}件書き込み、ハイパーリンク${result.hyperlinkCount || 0}個設定</span>
-            </div>
-        `;
+        statusElement.className = 'status-message';
+        statusElement.innerHTML = `<div class="status-success">${icon('check-circle')}<span>${result.writtenCount} 件を書き込み、写真リンクを ${result.hyperlinkCount || 0} 件設定しました</span></div>`;
     }
 
     escapeHtml(text) {
@@ -317,18 +275,20 @@ function checkProcessButtonState() {
     const hasMappings = mappingManager && mappingManager.isReady();
     const isAuthenticated = authManager && authManager.isUserAuthenticated();
 
+    // アイコンを残すためラベル部分だけ書き換える
+    const label = processButton.querySelector('.btn-label') || processButton;
     if (hasFolder && hasSpreadsheet && hasMappings && isAuthenticated) {
         processButton.disabled = false;
-        processButton.textContent = 'データを処理してスプレッドシートに書き込む';
+        label.textContent = 'データを処理してスプレッドシートに書き込む';
     } else {
         processButton.disabled = true;
         let reason = '次の準備が必要です: ';
         const missing = [];
         if (!isAuthenticated) missing.push('Google認証');
         if (!hasFolder) missing.push('フォルダ選択');
-        if (!hasMappings) missing.push('対応表選択');
+        if (!hasMappings) missing.push('IDマスター選択');
         if (!hasSpreadsheet) missing.push('スプレッドシート選択');
-        processButton.textContent = reason + missing.join(', ');
+        label.textContent = reason + missing.join('、');
     }
 }
 

@@ -77,7 +77,16 @@ class SecureAuthManager {
             showStatus('認証URLを取得中...', 'info');
             
             const response = await fetch(`${CONFIG.API_BASE_URL}/auth/url`);
-            const { authUrl } = await response.json();
+            const result = await response.json();
+            if (!response.ok) {
+                if (result.code === 'OAUTH_NOT_CONFIGURED') {
+                    showConfigWarning();
+                    showStatus('Google認証を利用できません', 'error');
+                    return;
+                }
+                throw new Error(result.error || `HTTP ${response.status}`);
+            }
+            const { authUrl } = result;
             
             // 新しいウィンドウで認証ページを開く
             window.location.href = authUrl;
@@ -124,21 +133,21 @@ class SecureAuthManager {
 
         if (isAuthenticated) {
             authorizeButton.style.display = 'none';
-            signoutButton.style.display = 'inline-block';
+            signoutButton.style.display = '';
             mainSection.style.display = 'block';
             
             authStatus.innerHTML = `
                 <div class="status-success">
-                    ✅ 認証済み - セキュアな接続でGoogleサービスにアクセス中
+                    ${icon('check-circle')}<span>接続済み</span>
                 </div>
             `;
         } else {
-            authorizeButton.style.display = 'inline-block';
+            authorizeButton.style.display = '';
             signoutButton.style.display = 'none';
             mainSection.style.display = 'none';
             authStatus.innerHTML = `
                 <div class="status-info">
-                    ℹ️ セキュアな認証が必要です
+                    <span>ログインすると、ドライブの写真とスプレッドシートを扱えます</span>
                 </div>
             `;
         }
@@ -150,17 +159,28 @@ class SecureAuthManager {
 }
 
 // グローバル関数
+const STATUS_ICONS = { success: 'check-circle', error: 'x-circle', warning: 'alert', info: 'info' };
+
 function showStatus(message, type = 'info') {
     const authStatus = document.getElementById('auth-status');
     const className = `status-${type}`;
-    authStatus.innerHTML = `<div class="${className}">${message}</div>`;
+    authStatus.innerHTML = `<div class="${className}">${icon(STATUS_ICONS[type] || 'info')}<span>${message}</span></div>`;
+}
+
+// クライアントID未設定時の警告（設定してサーバーを再起動するまで表示し続ける）
+function showConfigWarning() {
+    const warning = document.getElementById('config-warning');
+    if (warning) warning.style.display = '';
+
+    const authorizeButton = document.getElementById('authorize-button');
+    if (authorizeButton) authorizeButton.disabled = true;
 }
 
 function showError(message) {
     const errorContainer = document.getElementById('error-container');
     const errorMessage = document.getElementById('error-message');
     errorMessage.textContent = message;
-    errorContainer.style.display = 'block';
+    errorContainer.style.display = 'flex';
     
     setTimeout(() => {
         hideError();

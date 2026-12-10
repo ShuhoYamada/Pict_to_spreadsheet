@@ -199,67 +199,55 @@ class SecureAPIManager {
         let html = '';
         
         // 操作説明を追加
-        html += '<div class="folder-instructions">';
-        html += '<p><strong>💡 操作方法:</strong></p>';
-        html += '<ul>';
-        html += '<li>📁 <strong>フォルダ名をクリック</strong> → サブフォルダを表示</li>';
-        html += '<li>🎯 <strong>「このフォルダを選択」ボタン</strong> → フォルダを選択して写真を取得</li>';
-        html += '</ul>';
-        html += '</div>';
+        html += `<div class="folder-instructions">${icon('info')}<span>フォルダ名をクリックするとサブフォルダを開きます。写真が入っているフォルダで「選択」を押してください。</span></div>`;
         
         // パンくずリストを表示
         if (currentFolderId !== 'root' || this.breadcrumbs.length > 0) {
             html += '<div class="folder-breadcrumbs">';
-            html += '<button class="breadcrumb-btn" onclick="apiManager.showFolderSelector(\'root\')">🏠 ルート</button>';
+            html += `<button class="breadcrumb-btn" onclick="apiManager.showFolderSelector('root')">${icon('home')}マイドライブ</button>`;
             
             this.breadcrumbs.forEach(breadcrumb => {
-                html += ` <span class="breadcrumb-separator">></span> `;
+                html += `<span class="breadcrumb-separator">${icon('chevron-right')}</span>`;
                 html += `<button class="breadcrumb-btn" onclick="apiManager.showFolderSelector('${breadcrumb.id}')">${this.escapeHtml(breadcrumb.name)}</button>`;
             });
             
             if (currentFolderId !== 'root') {
-                html += ` <span class="breadcrumb-separator">></span> <span class="current-folder">現在のフォルダ</span>`;
+                html += `<span class="breadcrumb-separator">${icon('chevron-right')}</span><span class="current-folder">現在のフォルダ</span>`;
             }
             
-            html += '</div><hr>';
+            html += '</div>';
         }
         
         // 戻るボタン（rootでない場合）
         if (currentFolderId !== 'root') {
             const parentId = this.breadcrumbs.length > 0 ? this.breadcrumbs[this.breadcrumbs.length - 1].id : 'root';
             html += `
-                <div class="folder-item back-button" onclick="apiManager.showFolderSelector('${parentId}')">
-                    <span>⬅️</span>
-                    <div>
-                        <strong>戻る</strong>
-                        <div style="font-size: 0.8rem; color: #666;">上の階層に戻る</div>
+                <div class="list-item back-button" onclick="apiManager.showFolderSelector('${parentId}')">
+                    <div class="item-icon">${icon('arrow-left')}</div>
+                    <div class="item-info">
+                        <div class="item-name">上の階層に戻る</div>
                     </div>
                 </div>
             `;
         }
         
         if (folders.length === 0) {
-            html += '<p>このフォルダにはサブフォルダがありません。</p>';
+            html += '<p class="no-items">このフォルダにはサブフォルダがありません。</p>';
         } else {
             folders.forEach(folder => {
                 html += `
                     <div class="folder-item">
                         <div class="folder-content clickable-folder" onclick="apiManager.showFolderSelector('${folder.id}')" title="クリックしてサブフォルダを表示">
-                            <span>📁</span>
+                            <div class="item-icon is-folder">${icon('folder')}</div>
                             <div class="folder-info">
                                 <strong>${this.escapeHtml(folder.name)}</strong>
-                                <div style="font-size: 0.8rem; color: #666; margin-top: 4px;">
-                                    最終更新: ${new Date(folder.modifiedTime).toLocaleDateString('ja-JP')}
-                                </div>
+                                <div class="item-meta">最終更新 ${new Date(folder.modifiedTime).toLocaleDateString('ja-JP')}</div>
                             </div>
-                            <div class="folder-expand-hint">
-                                <span class="expand-icon">▶</span>
-                                <div class="expand-text">サブフォルダを表示</div>
-                            </div>
+                            <span class="folder-expand-hint">${icon('chevron-right')}</span>
                         </div>
                         <div class="folder-actions">
                             <button class="select-folder-btn" onclick="apiManager.selectFolder('${folder.id}', '${this.escapeHtml(folder.name)}')" title="このフォルダの写真ファイルを取得">
-                                🎯 このフォルダを選択
+                                ${icon('check')}選択
                             </button>
                         </div>
                     </div>
@@ -275,7 +263,7 @@ class SecureAPIManager {
         const spreadsheetList = document.getElementById('spreadsheet-list');
         
         if (spreadsheets.length === 0) {
-            spreadsheetList.innerHTML = '<p>スプレッドシートが見つかりませんでした。</p>';
+            spreadsheetList.innerHTML = '<p class="no-items">スプレッドシートが見つかりませんでした。</p>';
             return;
         }
 
@@ -283,13 +271,10 @@ class SecureAPIManager {
             const owner = sheet.owners && sheet.owners[0] ? sheet.owners[0].displayName : '不明';
             return `
                 <div class="spreadsheet-item" onclick="apiManager.selectSpreadsheet('${sheet.id}', '${this.escapeHtml(sheet.name)}')">
-                    <span>📊</span>
-                    <div>
-                        <strong>${this.escapeHtml(sheet.name)}</strong>
-                        <div style="font-size: 0.8rem; color: #666; margin-top: 4px;">
-                            所有者: ${this.escapeHtml(owner)} | 
-                            最終更新: ${new Date(sheet.modifiedTime).toLocaleDateString('ja-JP')}
-                        </div>
+                    <div class="item-icon is-sheet">${icon('sheet')}</div>
+                    <div class="item-info">
+                        <div class="item-name">${this.escapeHtml(sheet.name)}</div>
+                        <div class="item-meta">${this.escapeHtml(owner)} ・ 最終更新 ${new Date(sheet.modifiedTime).toLocaleDateString('ja-JP')}</div>
                     </div>
                 </div>
             `;
@@ -340,23 +325,24 @@ class SecureAPIManager {
         if (this.selectedFolder && this.photoFiles) {
             folderInfo.className = 'info-box active';
             folderInfo.innerHTML = `
-                <h4>✅ 選択されたフォルダ</h4>
-                <p><strong>フォルダ名:</strong> ${this.escapeHtml(this.selectedFolder.name)}</p>
-                <p><strong>写真ファイル数:</strong> ${this.photoFiles.length} 個</p>
+                <div class="box-title success">${icon('check-circle')}フォルダを選択しました</div>
+                <dl class="kv">
+                    <dt>フォルダ</dt><dd>${this.escapeHtml(this.selectedFolder.name)}</dd>
+                    <dt>写真ファイル</dt><dd>${this.photoFiles.length} 件</dd>
+                </dl>
             `;
 
             if (this.photoFiles.length > 0) {
                 previewBox.className = 'preview-box active';
                 previewBox.innerHTML = `
-                    <h4>📸 検出された写真ファイル (最初の10件)</h4>
+                    <div class="preview-title">${icon('image')}検出された写真 <span class="count">最初の${Math.min(10, this.photoFiles.length)}件</span></div>
                     ${this.photoFiles.slice(0, 10).map(file => this.renderFilePreview(file)).join('')}
-                    ${this.photoFiles.length > 10 ? `<p><em>他 ${this.photoFiles.length - 10} 件のファイルがあります...</em></p>` : ''}
+                    ${this.photoFiles.length > 10 ? `<p class="more-note">ほか ${this.photoFiles.length - 10} 件</p>` : ''}
                 `;
             } else {
                 previewBox.className = 'preview-box active';
                 previewBox.innerHTML = `
-                    <h4>⚠️ 写真ファイルが見つかりません</h4>
-                    <p>このフォルダには対応する写真ファイル（${CONFIG.PHOTO_EXTENSIONS.join(', ')}）が見つかりませんでした。</p>
+                    <div class="status-warning">${icon('alert')}<div><strong>写真ファイルが見つかりません</strong><p>このフォルダには対応する写真ファイル（${CONFIG.PHOTO_EXTENSIONS.join(', ')}）がありません。</p></div></div>
                 `;
             }
         }
@@ -368,9 +354,10 @@ class SecureAPIManager {
         if (this.selectedSpreadsheet) {
             spreadsheetInfo.className = 'info-box active';
             spreadsheetInfo.innerHTML = `
-                <h4>✅ 選択されたスプレッドシート</h4>
-                <p><strong>名前:</strong> ${this.escapeHtml(this.selectedSpreadsheet.name)}</p>
-                <p><strong>セキュリティ:</strong> バックエンドサーバー経由で安全にアクセス</p>
+                <div class="box-title success">${icon('check-circle')}スプレッドシートを選択しました</div>
+                <dl class="kv">
+                    <dt>名前</dt><dd>${this.escapeHtml(this.selectedSpreadsheet.name)}</dd>
+                </dl>
             `;
         }
     }
@@ -387,21 +374,21 @@ class SecureAPIManager {
 
         return `
             <div class="file-preview">
-                <div><strong>📄 ${this.escapeHtml(file.name)}</strong></div>
-                <div>サイズ: ${formatSize(file.size || 0)} | 更新: ${new Date(file.modifiedTime).toLocaleDateString('ja-JP')}</div>
-                ${parsedInfo.isValid ? `
+                <div class="file-preview-name">${icon('image')}${this.escapeHtml(file.name)}</div>
+                <div class="file-preview-meta">${formatSize(file.size || 0)} ・ ${new Date(file.modifiedTime).toLocaleDateString('ja-JP')}</div>
+                ${parsedInfo.isValid && parsedInfo.shouldSkip ? `
+                    <div class="file-info"><span class="file-info-item">P区分のため対象外</span></div>
+                ` : parsedInfo.isValid ? `
                     <div class="file-info">
-                        <div class="file-info-item">部品: ${parsedInfo.partName}</div>
-                        <div class="file-info-item">重量: ${parsedInfo.weight} ${parsedInfo.unit}</div>
-                        <div class="file-info-item">素材: ${parsedInfo.materialId}</div>
-                        <div class="file-info-item">加工: ${parsedInfo.processId}</div>
-                        <div class="file-info-item">区分: ${parsedInfo.photoType}</div>
-                        ${parsedInfo.notes ? `<div class="file-info-item">特記: ${parsedInfo.notes}</div>` : ''}
+                        <span class="file-info-item">部品 ${this.escapeHtml(parsedInfo.partName)}</span>
+                        <span class="file-info-item">${this.escapeHtml(String(parsedInfo.weight))} ${this.escapeHtml(parsedInfo.unit)}</span>
+                        <span class="file-info-item">素材 ${this.escapeHtml(parsedInfo.materialId)}</span>
+                        <span class="file-info-item">加工 ${this.escapeHtml(parsedInfo.processId)}</span>
+                        <span class="file-info-item">区分 ${this.escapeHtml(parsedInfo.photoType.toUpperCase())}</span>
+                        ${parsedInfo.notes ? `<span class="file-info-item">特記 ${this.escapeHtml(parsedInfo.notes)}</span>` : ''}
                     </div>
                 ` : `
-                    <div style="color: #e53e3e; font-size: 0.9rem;">
-                        ⚠️ ファイル名の形式が正しくありません
-                    </div>
+                    <div class="file-invalid">${icon('alert')}ファイル名の形式が正しくありません</div>
                 `}
             </div>
         `;
@@ -542,27 +529,24 @@ class SecureAPIManager {
         return -1;
     }
 
-    // 新仕様に基づくデータ処理と書き込み（写真区分による分岐処理とハイパーリンク設定対応）
+    // データ処理と書き込み（M区分写真のみ対象、構成部品列に写真リンクを設定）
     async processAndWriteData(spreadsheetId, photoFiles, materialMapping, processMapping, implementerMapping) {
         try {
             // ファイル名解析
             const parser = new FileNameParser();
             const parseResults = parser.parseMultipleFiles(photoFiles);
             
-            // P区分とM区分に分類
-            const pTypeFiles = parseResults.valid.filter(parsed => parsed.photoType === 'p');
-            const mTypeFiles = parseResults.valid.filter(parsed => parsed.isPhotoTypeM);
+            // M区分のみが処理対象（P区分は廃止のためパーサー側で除外済み）
+            const mTypeFiles = parseResults.valid;
             
             // 番号順にソート（昇順：1,2,3,4...）
-            pTypeFiles.sort((a, b) => a.number - b.number);
             mTypeFiles.sort((a, b) => a.number - b.number);
             
-            console.log(`📊 解析結果: 全${photoFiles.length}件 -> P区分${pTypeFiles.length}件, M区分${mTypeFiles.length}件, 無効${parseResults.invalid.length}件`);
-            console.log(`📊 P区分ファイル詳細:`, pTypeFiles.map(f => `${f.fileName} (番号: ${f.number}, 部品: ${f.partName})`));
+            console.log(`📊 解析結果: 全${photoFiles.length}件 -> M区分${mTypeFiles.length}件, 無効${parseResults.invalid.length}件, 対象外(P区分)${parseResults.skipped.length}件`);
             console.log(`📊 M区分ファイル詳細:`, mTypeFiles.map(f => `${f.fileName} (番号: ${f.number}, 部品: ${f.partName})`));
             
-            if (pTypeFiles.length === 0) {
-                throw new Error('処理対象のP区分ファイルがありません');
+            if (mTypeFiles.length === 0) {
+                throw new Error('処理対象のM区分ファイルがありません');
             }
 
             // スプレッドシートのヘッダー情報を取得
@@ -614,8 +598,8 @@ class SecureAPIManager {
             
             console.log(`📅 実施日: ${implementationDate}`);
             
-            // P区分ファイルのデータを変換
-            const processedData = pTypeFiles.map(parsed => {
+            // M区分ファイルのデータを変換
+            const processedData = mTypeFiles.map(parsed => {
                 const materialData = materialMapping ? 
                     (materialMapping[parsed.materialId] || { name: '該当なし', category: '該当なし' }) :
                     { name: '該当なし', category: '該当なし' };
@@ -643,7 +627,7 @@ class SecureAPIManager {
                 };
             });
 
-            // P区分データをスプレッドシートに書き込み
+            // M区分データをスプレッドシートに書き込み
             const response = await fetch(`${CONFIG.API_BASE_URL}/api/spreadsheets/${spreadsheetId}/write-advanced`, {
                 method: 'POST',
                 headers: {
@@ -662,7 +646,7 @@ class SecureAPIManager {
             }
             
             const writeResult = await response.json();
-            console.log('📊 P区分データ書き込み完了:', writeResult);
+            console.log('📊 M区分データ書き込み完了:', writeResult);
             
             // 書き込み完了後にハイパーリンクを設定
             let hyperlinkCount = 0;
@@ -672,24 +656,19 @@ class SecureAPIManager {
             const startRow = writeResult.startRow || writeResult.actualStartRow || 2;
             
             console.log(`📊 サーバーから取得した実際の書き込み開始行: ${startRow}`);
-            console.log(`📊 P区分ファイル数: ${pTypeFiles.length}`);
+            console.log(`📊 M区分ファイル数: ${mTypeFiles.length}`);
             
-            // P区分ファイルにハイパーリンクを設定（構成部品列）
-            for (let i = 0; i < pTypeFiles.length; i++) {
-                const pFile = pTypeFiles[i];
+            // M区分ファイルにハイパーリンクを設定（構成部品列）
+            for (let i = 0; i < mTypeFiles.length; i++) {
+                const mFile = mTypeFiles[i];
                 const rowIndex = startRow + i;
                 const partCellAddress = `${String.fromCharCode(65 + partColumnIndex)}${rowIndex}`;
                 
                 try {
-                    console.log(`🔗 P区分ハイパーリンク設定詳細:`);
-                    console.log(`   - P区分ファイル: ${pFile.fileName}`);
-                    console.log(`   - インデックス: ${i}`);
-                    console.log(`   - 書き込み開始行: ${startRow}`);
-                    console.log(`   - 計算された行番号: ${rowIndex}`);
-                    console.log(`   - 構成部品列セルアドレス: ${partCellAddress}`);
+                    console.log(`🔗 ハイパーリンク設定: ${mFile.fileName} → ${partCellAddress}`);
                     
                     // 写真の共有リンクを取得
-                    const shareLink = await this.getPhotoShareLink(pFile.fileInfo.id);
+                    const shareLink = await this.getPhotoShareLink(mFile.fileInfo.id);
                     
                     // 構成部品列にハイパーリンクを設定（部品名を表示テキストとして使用）
                     await this.setHyperlinkToCell(
@@ -697,155 +676,28 @@ class SecureAPIManager {
                         sheetName, 
                         partCellAddress, 
                         shareLink.shareLink, 
-                        pFile.partName  // P区分は部品名を表示テキストとして使用
+                        mFile.partName
                     );
                     
                     hyperlinkCount++;
-                    console.log(`✅ P区分ハイパーリンク設定完了: ${partCellAddress}`);
+                    console.log(`✅ ハイパーリンク設定完了: ${partCellAddress}`);
                     
                 } catch (error) {
-                    console.error(`❌ P区分ハイパーリンク設定エラー (${pFile.fileName}):`, error);
-                    hyperlinkErrors.push({
-                        fileName: pFile.fileName,
-                        error: error.message,
-                        type: 'P区分'
-                    });
-                }
-            }
-            
-            // M区分ファイルにハイパーリンクを設定（素材列）
-            let mFileIndex = 0;
-            for (const mFile of mTypeFiles) {
-                try {
-                    console.log(`🔍 M区分ペア処理開始: ${mFile.fileName} (${mFileIndex + 1}/${mTypeFiles.length})`);
-                    console.log(`🔍 M区分詳細: ペア番号=${mFile.number}, 部品名=${mFile.partName}`);
-                    console.log(`🔍 探索対象P区分番号:`, pTypeFiles.map(p => p.number).sort((a, b) => a - b));
-                    
-                    // 対応するP区分ファイルを探す（ペア番号ベースで検索）
-                    let correspondingPFile = null;
-                    
-                    // ペア形式（1,1,2,2,3,3...）では番号で完全一致検索
-                    correspondingPFile = pTypeFiles.find(pFile => pFile.number === mFile.number);
-                    console.log(`🔍 ペア番号で検索 (番号: ${mFile.number}): ${correspondingPFile ? '見つかった' : '見つからない'}`);
-                    
-                    if (correspondingPFile) {
-                        console.log(`✅ ペア確認: M区分 ${mFile.fileName} ↔ P区分 ${correspondingPFile.fileName}`);
-                    }
-                    
-                    if (!correspondingPFile) {
-                        console.error(`❌ M区分ファイル ${mFile.fileName} のペアP区分ファイルが見つかりません`);
-                        console.error(`❌ ペア番号: ${mFile.number}`);
-                        console.error(`❌ 利用可能なP区分番号:`, pTypeFiles.map(p => p.number).sort((a, b) => a - b));
-                        console.error(`❌ 期待されるペアファイル名: ${mFile.number}_*_P_*.jpg`);
-                        hyperlinkErrors.push({
-                            fileName: mFile.fileName,
-                            error: `ペアのP区分ファイルが見つかりません (番号: ${mFile.number})`,
-                            type: 'M区分ペアエラー'
-                        });
-                        continue;
-                    }
-                    
-                    // pFileIndexを取得
-                    const pFileIndex = pTypeFiles.indexOf(correspondingPFile);
-                    
-                    // pFileIndexの妥当性チェック
-                    if (pFileIndex < 0 || pFileIndex >= pTypeFiles.length) {
-                        console.error(`❌ P区分ファイルインデックスが不正: ${pFileIndex} (範囲: 0-${pTypeFiles.length - 1})`);
-                        hyperlinkErrors.push({
-                            fileName: mFile.fileName,
-                            error: `P区分ファイルインデックスが不正です (${pFileIndex})`,
-                            type: 'M区分'
-                        });
-                        continue;
-                    }
-                    
-                    const rowIndex = startRow + pFileIndex;
-                    
-                    // 素材列インデックスの検証
-                    if (materialColumnIndex === -1 || materialColumnIndex === undefined || materialColumnIndex === null) {
-                        console.error(`❌ 素材列インデックスが無効: ${materialColumnIndex}`);
-                        hyperlinkErrors.push({
-                            fileName: mFile.fileName,
-                            error: `素材列が見つかりません (インデックス: ${materialColumnIndex})`,
-                            type: 'M区分'
-                        });
-                        continue;
-                    }
-                    
-                    if (typeof materialColumnIndex !== 'number' || materialColumnIndex < 0) {
-                        console.error(`❌ 素材列インデックスが数値でないか負の値: ${materialColumnIndex} (型: ${typeof materialColumnIndex})`);
-                        hyperlinkErrors.push({
-                            fileName: mFile.fileName,
-                            error: `素材列インデックスが不正です (${materialColumnIndex})`,
-                            type: 'M区分'
-                        });
-                        continue;
-                    }
-                    
-                    const materialCellAddress = `${String.fromCharCode(65 + materialColumnIndex)}${rowIndex}`;
-                    
-                    console.log(`🔗 ペアハイパーリンク設定詳細:`);
-                    console.log(`   - Mファイル: ${mFile.fileName} (ペア番号: ${mFile.number})`);
-                    console.log(`   - ペアPファイル: ${correspondingPFile.fileName} (番号: ${correspondingPFile.number})`);
-                    console.log(`   - P区分のスプレッドシート行インデックス: ${pFileIndex}`);
-                    console.log(`   - P区分のスプレッドシート行番号: ${rowIndex}`);
-                    console.log(`   - 素材列インデックス: ${materialColumnIndex} (型: ${typeof materialColumnIndex})`);
-                    console.log(`   - M写真リンク設定先セル: ${materialCellAddress} (P区分行の素材列)`);
-                    
-                    // 行番号の妥当性チェック
-                    if (rowIndex <= 0 || rowIndex > 1000) {
-                        console.error(`❌ 計算された行番号が範囲外: ${rowIndex} (1-1000の範囲を期待)`);
-                        hyperlinkErrors.push({
-                            fileName: mFile.fileName,
-                            error: `計算された行番号が範囲外です (${rowIndex})`,
-                            type: 'M区分'
-                        });
-                        continue;
-                    }
-                    
-                    // 写真の共有リンクを取得
-                    const shareLink = await this.getPhotoShareLink(mFile.fileInfo.id);
-                    
-                    // 対応するP区分ファイルの素材IDから素材名を取得（スプレッドシートに書き込まれた値と同じ）
-                    const materialData = materialMapping ? 
-                        (materialMapping[correspondingPFile.materialId] || { name: '該当なし', category: '該当なし' }) :
-                        { name: '該当なし', category: '該当なし' };
-                    const materialName = materialData.name;
-                    
-                    console.log(`🔗 M区分ハイパーリンク設定: P区分(${correspondingPFile.materialId})の素材名="${materialName}" を表示テキストとして使用`);
-                    
-                    // 素材列にハイパーリンクを設定（素材名を明示的に指定）
-                    await this.setHyperlinkToCell(
-                        spreadsheetId, 
-                        sheetName, 
-                        materialCellAddress, 
-                        shareLink.shareLink, 
-                        materialName  // P区分の素材名を表示テキストとして使用
-                    );
-                    
-                    hyperlinkCount++;
-                    console.log(`✅ ペアハイパーリンク設定完了: M区分(${mFile.number}) → P区分行の素材列(${materialCellAddress})`);
-                    
-                    mFileIndex++;
-                    
-                } catch (error) {
-                    console.error(`❌ ペアハイパーリンク設定エラー (${mFile.fileName}, ペア番号: ${mFile.number}):`, error);
+                    console.error(`❌ ハイパーリンク設定エラー (${mFile.fileName}):`, error);
                     hyperlinkErrors.push({
                         fileName: mFile.fileName,
                         error: error.message,
-                        type: 'M区分ペア処理',
-                        pairNumber: mFile.number
+                        type: '構成部品リンク'
                     });
                 }
             }
             
             return {
                 success: true,
-                writtenCount: pTypeFiles.length,
+                writtenCount: mTypeFiles.length,
                 hyperlinkCount: hyperlinkCount,
-                mTypeCount: mTypeFiles.length,
                 invalidCount: parseResults.invalid.length,
-                totalCount: photoFiles.length,
+                totalCount: photoFiles.length - parseResults.skipped.length,
                 details: writeResult,
                 hyperlinkErrors: hyperlinkErrors,
                 invalidFiles: parseResults.invalid.map(f => ({ fileName: f.fileName, error: f.error }))

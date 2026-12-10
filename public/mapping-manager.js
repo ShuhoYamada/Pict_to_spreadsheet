@@ -100,29 +100,23 @@ class MappingTableManager {
         let html = '';
         
         // 操作説明を追加
-        html += '<div class="folder-instructions">';
-        html += '<p><strong>💡 操作方法:</strong></p>';
-        html += '<ul>';
-        html += '<li>📁 <strong>フォルダ名をクリック</strong> → サブフォルダを表示</li>';
-        html += '<li>📊 <strong>スプレッドシート/Excelファイル名をクリック</strong> → IDマスターとして選択</li>';
-        html += '</ul>';
-        html += '</div>';
+        html += `<div class="folder-instructions">${icon('info')}<span>フォルダをクリックすると開きます。スプレッドシートまたはExcelファイルをクリックすると、IDマスターとして読み込みます。</span></div>`;
         
         // パンくずリストを表示
         if (currentFolderId !== 'root' || this.breadcrumbs.length > 0) {
             html += '<div class="folder-breadcrumbs">';
-            html += '<button class="breadcrumb-btn" onclick="mappingManager.showIdMasterModal(\'root\')">🏠 ルート</button>';
+            html += `<button class="breadcrumb-btn" onclick="mappingManager.showIdMasterModal('root')">${icon('home')}マイドライブ</button>`;
             
             this.breadcrumbs.forEach(breadcrumb => {
-                html += ` <span class="breadcrumb-separator">></span> `;
+                html += `<span class="breadcrumb-separator">${icon('chevron-right')}</span>`;
                 html += `<button class="breadcrumb-btn" onclick="mappingManager.showIdMasterModal('${breadcrumb.id}')">${this.escapeHtml(breadcrumb.name)}</button>`;
             });
             
             if (currentFolderId !== 'root') {
-                html += ` <span class="breadcrumb-separator">></span> <span class="current-folder">現在のフォルダ</span>`;
+                html += `<span class="breadcrumb-separator">${icon('chevron-right')}</span><span class="current-folder">現在のフォルダ</span>`;
             }
             
-            html += '</div><hr>';
+            html += '</div>';
         }
         
         // 戻るボタン（rootでない場合）
@@ -130,10 +124,9 @@ class MappingTableManager {
             const parentId = this.breadcrumbs.length > 0 ? this.breadcrumbs[this.breadcrumbs.length - 1].id : 'root';
             html += `
                 <div class="list-item back-button" onclick="mappingManager.showIdMasterModal('${parentId}')">
-                    <div class="item-icon">⬅️</div>
+                    <div class="item-icon">${icon('arrow-left')}</div>
                     <div class="item-info">
-                        <div class="item-name">戻る</div>
-                        <div style="font-size: 0.8rem; color: #666;">上の階層に戻る</div>
+                        <div class="item-name">上の階層に戻る</div>
                     </div>
                 </div>
             `;
@@ -141,15 +134,15 @@ class MappingTableManager {
         
         // フォルダを表示
         if (folders.length > 0) {
-            html += '<div class="section-header" style="margin-top: 10px; font-weight: bold; color: #4a5568;">📁 フォルダ</div>';
+            html += '<div class="section-header">フォルダ</div>';
             folders.forEach(folder => {
                 html += `
                     <div class="list-item" onclick="mappingManager.showIdMasterModal('${folder.id}')" title="クリックしてフォルダを開く">
-                        <div class="item-icon">📁</div>
+                        <div class="item-icon is-folder">${icon('folder')}</div>
                         <div class="item-info">
                             <div class="item-name">${this.escapeHtml(folder.name)}</div>
-                            <div class="item-modified">フォルダを開く</div>
                         </div>
+                        <span class="folder-expand-hint">${icon('chevron-right')}</span>
                     </div>
                 `;
             });
@@ -161,16 +154,16 @@ class MappingTableManager {
                 html += '<p class="no-items">このフォルダにはスプレッドシート・Excelファイルがありません。</p>';
             }
         } else {
-            html += '<div class="section-header" style="margin-top: 10px; font-weight: bold; color: #4a5568;">📊 スプレッドシート・Excelファイル</div>';
+            html += '<div class="section-header">スプレッドシート・Excelファイル</div>';
             spreadsheets.forEach(sheet => {
-                const icon = sheet.fileType === 'excel' ? '📗' : '📊';
+                const iconClass = sheet.fileType === 'excel' ? 'is-excel' : 'is-sheet';
                 const fileTypeName = sheet.fileType === 'excel' ? 'Excel' : 'スプレッドシート';
                 html += `
                     <div class="list-item" data-id="${sheet.id}" data-name="${this.escapeHtml(sheet.name)}" data-type="${sheet.fileType}">
-                        <div class="item-icon">${icon}</div>
+                        <div class="item-icon ${iconClass}">${icon('sheet')}</div>
                         <div class="item-info">
                             <div class="item-name">${this.escapeHtml(sheet.name)}</div>
-                            <div class="item-modified">${fileTypeName} - 最終更新: ${new Date(sheet.modifiedTime).toLocaleDateString('ja-JP')}</div>
+                            <div class="item-modified">${fileTypeName} ・ 最終更新 ${new Date(sheet.modifiedTime).toLocaleDateString('ja-JP')}</div>
                         </div>
                     </div>
                 `;
@@ -272,22 +265,24 @@ class MappingTableManager {
             const infoBox = document.getElementById('id-master-info');
             infoBox.innerHTML = `
                 <div class="mapping-file-success">
-                    <h4>✅ IDマスターが読み込まれました</h4>
-                    <p><strong>${fileTypeName}名:</strong> ${fileName}</p>
+                    <div class="box-title success">${icon('check-circle')}IDマスターを読み込みました</div>
+                    <dl class="kv" style="margin-bottom: 8px;">
+                        <dt>${fileTypeName}</dt><dd>${this.escapeHtml(fileName)}</dd>
+                    </dl>
                     <div class="mapping-section">
-                        <p><strong>📦 素材IDマスター:</strong> ${Object.keys(this.materialMapping).length} 件</p>
+                        <div class="mapping-section-title">${icon('package')}素材IDマスター<span class="count">${Object.keys(this.materialMapping).length} 件</span></div>
                         <div class="mapping-preview">
                             ${this.generateMaterialMappingPreview(this.materialMapping, 3)}
                         </div>
                     </div>
                     <div class="mapping-section">
-                        <p><strong>⚙️ 加工IDマスター:</strong> ${Object.keys(this.processMapping).length} 件</p>
+                        <div class="mapping-section-title">${icon('wrench')}加工IDマスター<span class="count">${Object.keys(this.processMapping).length} 件</span></div>
                         <div class="mapping-preview">
                             ${this.generateMappingPreview(this.processMapping, 3)}
                         </div>
                     </div>
                     <div class="mapping-section">
-                        <p><strong>👤 実施者IDマスター:</strong> ${Object.keys(this.implementerMapping).length} 件</p>
+                        <div class="mapping-section-title">${icon('user')}実施者IDマスター<span class="count">${Object.keys(this.implementerMapping).length} 件</span></div>
                         <div class="mapping-preview">
                             ${this.generateMappingPreview(this.implementerMapping, 3)}
                         </div>
@@ -583,12 +578,8 @@ class MappingTableManager {
                 checkProcessButtonState();
             }
             
-            // すべての対応表の読み込み完了メッセージを表示
-            if (typeof showMessage === 'function') {
-                showMessage('✅ IDマスターの読み込みが完了しました', 'success');
-            } else {
-                console.log('✅ IDマスターの読み込みが完了しました');
-            }
+            // 完了表示はステップ2の情報ボックスで行う（認証欄の「接続済み」を上書きしない）
+            console.log('✅ IDマスターの読み込みが完了しました');
         }
     }
 
@@ -598,7 +589,7 @@ class MappingTableManager {
         const preview = entries.map(([id, data]) => `${id} → ${data.name}(${data.category})`).join('<br>');
         const remaining = Object.keys(mapping).length - maxItems;
         
-        return preview + (remaining > 0 ? `<br>...他 ${remaining} 件` : '');
+        return preview + (remaining > 0 ? `<br>ほか ${remaining} 件` : '');
     }
 
     // マッピングプレビューの生成
@@ -607,7 +598,7 @@ class MappingTableManager {
         const preview = entries.map(([id, name]) => `${id} → ${name}`).join('<br>');
         const remaining = Object.keys(mapping).length - maxItems;
         
-        return preview + (remaining > 0 ? `<br>...他 ${remaining} 件` : '');
+        return preview + (remaining > 0 ? `<br>ほか ${remaining} 件` : '');
     }
 
     // IDから素材データ（名前と区分）への変換

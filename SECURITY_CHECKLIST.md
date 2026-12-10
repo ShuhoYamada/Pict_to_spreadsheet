@@ -35,7 +35,7 @@
 
 ### 6. ファイル処理
 - ✅ **ExcelJS**: メモリ内処理（一時ファイル不使用）
-- ✅ **ファイル形式検証**: 拡張子チェック（.xlsx, .xls）
+- ✅ **ファイル形式検証**: 拡張子チェック（.xlsx）
 - ✅ **サイズ制限**: 大容量ファイルの制限
 - ✅ **型チェック**: ArrayBuffer、Blobの検証
 
@@ -59,8 +59,8 @@
 
 #### 1. 依存関係スキャン
 ```bash
-npm audit
-npm audit fix
+pixi run audit
+pixi run audit-fix
 ```
 
 #### 2. 環境変数確認
@@ -74,9 +74,8 @@ grep ".env" .gitignore
 
 #### 3. コード品質チェック
 ```bash
-# JavaScriptファイルのエラーチェック
-node --check server.js
-node --check public/*.js
+# JavaScriptファイルのエラーチェック（全ファイル）
+pixi run check
 ```
 
 #### 4. ログファイル確認
@@ -96,8 +95,9 @@ node --check public/*.js
 
 2. **依存関係の更新**
    ```bash
-   npm update
-   npm audit fix
+   pixi run npm update
+   pixi run audit-fix
+   pixi update   # Node.js / Python 自体の更新（pixi.lock を更新）
    ```
 
 3. **コードレビュー**
@@ -190,7 +190,7 @@ node --check public/*.js
 ## ✅ セキュリティチェックリスト（デプロイ前）
 
 - [x] `.env`ファイルがGit管理から除外されている
-- [x] `npm audit`で脆弱性がない（2025/01/25時点: 0 vulnerabilities）
+- [x] `pixi run audit`で脆弱性がない（2026/10/26時点: 0 vulnerabilities）
 - [x] すべてのAPIエンドポイントに入力検証がある
 - [x] XSS対策が実装されている
 - [x] エラーメッセージに機密情報が含まれていない
@@ -202,12 +202,16 @@ node --check public/*.js
 - [x] ログ記録が有効
 - [x] バックアップ体制が整っている
 
-### 最新脆弱性スキャン結果（2025/01/25）
+### 最新脆弱性スキャン結果（2026/10/26）
 
 ```bash
-$ npm audit
+$ pixi run audit
 found 0 vulnerabilities
 
+修正済み脆弱性（2026/10/26）:
+- uuid: <11.1.1 → 11.1.1（moderate、exceljs 経由。package.json の overrides で対応）
+
+修正済み脆弱性（2025/01/25）:
 修正済み脆弱性:
 - jws: 4.0.0 → 最新版（high severity）
 - qs: <6.14.1 → 6.14.1以上（high severity）

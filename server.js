@@ -3,7 +3,7 @@ const cors = require('cors');
 const multer = require('multer');
 const ExcelJS = require('exceljs');
 const { google } = require('googleapis');
-require('dotenv').config();
+require('dotenv').config({ quiet: true });
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -25,11 +25,14 @@ const upload = multer({ storage: storage });
 
 // Google APIs設定
 console.log('🔧 OAuth2Client初期化中...');
-if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
-  console.error('❌ 必要な環境変数が設定されていません!');
-  console.error('GOOGLE_CLIENT_ID:', process.env.GOOGLE_CLIENT_ID);
-  console.error('GOOGLE_CLIENT_SECRET:', process.env.GOOGLE_CLIENT_SECRET);
-  process.exit(1);
+// 未設定または.env.templateの仮の値のままなら、GUIは起動して認証のみ無効にする
+const isConfiguredValue = (value) => Boolean(value) && !/^your_.*_here$/.test(value);
+const oauthConfigured = isConfiguredValue(process.env.GOOGLE_CLIENT_ID)
+  && isConfiguredValue(process.env.GOOGLE_CLIENT_SECRET);
+const OAUTH_NOT_CONFIGURED_MESSAGE = 'GoogleのクライアントIDが設定されていません。.envファイルにGOOGLE_CLIENT_IDとGOOGLE_CLIENT_SECRETを設定して、サーバーを再起動してください。';
+if (!oauthConfigured) {
+  console.warn('⚠️  GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET が設定されていません。');
+  console.warn('⚠️  画面は起動しますが、Google認証は利用できません（.env を設定して再起動してください）。');
 }
 
 const oauth2Client = new google.auth.OAuth2(
@@ -51,11 +54,15 @@ const sheets = google.sheets({ version: 'v4', auth: oauth2Client });
 
 // ヘルスチェックエンドポイント
 app.get('/health', (req, res) => {
-  res.json({ status: 'OK', message: 'セキュアサーバーが正常に動作中' });
+  res.json({ status: 'OK', message: 'セキュアサーバーが正常に動作中', oauthConfigured });
 });
 
 // 認証URL生成
 app.get('/auth/url', (req, res) => {
+  if (!oauthConfigured) {
+    return res.status(503).json({ error: OAUTH_NOT_CONFIGURED_MESSAGE, code: 'OAUTH_NOT_CONFIGURED' });
+  }
+
   try {
     console.log('🔐 認証URL生成リクエストを受信');
     
@@ -727,7 +734,7 @@ app.get('/api/spreadsheets/:spreadsheetId/headers', async (req, res) => {
 // スプレッドシートに高度なデータ書き込み（動的列マッピング対応）
 app.post('/api/spreadsheets/:spreadsheetId/write-advanced', async (req, res) => {
   const { spreadsheetId } = req.params;
-  const { data, columnMapping } = req.body;
+  const { data, columnMapping } = req.body ?? {};
   
   try {
     console.log(`📡 高度な書き込みリクエスト: スプレッドシートID=${spreadsheetId}`);
@@ -851,7 +858,7 @@ app.post('/api/spreadsheets/:spreadsheetId/write-advanced', async (req, res) => 
 // スプレッドシートにデータ書き込み
 app.post('/api/spreadsheets/:spreadsheetId/write', async (req, res) => {
   const { spreadsheetId } = req.params;
-  const { data } = req.body;
+  const { data } = req.body ?? {};
   
   try {
     // スプレッドシートのメタデータを取得して一番左のシート名を取得
@@ -903,7 +910,7 @@ app.post('/api/spreadsheets/:spreadsheetId/write', async (req, res) => {
 // ハイパーリンクをスプレッドシートのセルに設定
 app.post('/api/spreadsheets/:spreadsheetId/set-hyperlink', async (req, res) => {
   const { spreadsheetId } = req.params;
-  const { sheetName, cellAddress, url, displayText } = req.body;
+  const { sheetName, cellAddress, url, displayText } = req.body ?? {};
   
   try {
     console.log(`🔗 ハイパーリンク設定開始: ${cellAddress} -> ${url}`);

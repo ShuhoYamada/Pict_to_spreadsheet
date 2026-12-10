@@ -10,9 +10,6 @@
 service-account-key.json
 credentials.json
 
-# 設定ファイル（実際の値が入っている場合）
-config.js
-
 # 依存関係
 node_modules/
 package-lock.json
@@ -59,3 +56,5 @@ __pycache__/
 *.pyd
 .Python
 *.env
+# pixi 環境
+.pixi/

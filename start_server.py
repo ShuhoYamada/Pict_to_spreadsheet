@@ -10,8 +10,31 @@ import sys
 import subprocess
 import time
 import signal
+import shutil
 import webbrowser
 from pathlib import Path
+
+
+def ensure_pixi_environment():
+    """pixi 環境外で実行された場合は pixi run 経由で自身を再実行する"""
+    if os.environ.get("PIXI_PROJECT_ROOT"):
+        return
+
+    project_dir = Path(__file__).resolve().parent
+    pixi = shutil.which("pixi")
+    if pixi is None:
+        print("❌ pixiがインストールされていません！")
+        print("   https://pixi.sh/ の手順でpixiをインストールしてください")
+        input("Enterキーを押して終了...")
+        sys.exit(1)
+
+    print("🔁 pixi環境でスクリプトを再実行します...")
+    command = [pixi, "run", "--manifest-path", str(project_dir / "pixi.toml"),
+               "python", str(Path(__file__).resolve())]
+    try:
+        sys.exit(subprocess.call(command, cwd=project_dir))
+    except KeyboardInterrupt:
+        sys.exit(0)
 
 class PhotoFileManagerServer:
     def __init__(self):
@@ -32,8 +55,8 @@ class PhotoFileManagerServer:
             else:
                 raise FileNotFoundError
         except FileNotFoundError:
-            print("❌ Node.jsがインストールされていません！")
-            print("   https://nodejs.org/ からNode.jsをインストールしてください")
+            print("❌ pixi環境にNode.jsが見つかりません！")
+            print("   pixi install を実行して環境を構築してください")
             return False
         
         # package.jsonが存在するかチェック
@@ -46,29 +69,25 @@ class PhotoFileManagerServer:
         # .envファイルが存在するかチェック
         env_file = self.project_dir / ".env"
         if not env_file.exists():
-            print("❌ .envファイルが見つかりません！")
-            print("   Google Cloud Consoleの認証情報を設定してください")
-            return False
-        print("✅ .env: 存在確認")
-        
-        # node_modulesが存在するかチェック
-        node_modules = self.project_dir / "node_modules"
-        if not node_modules.exists():
-            print("📦 依存関係をインストール中...")
-            try:
-                result = subprocess.run(['npm', 'install'], 
-                                      cwd=self.project_dir, 
-                                      capture_output=True, text=True)
-                if result.returncode == 0:
-                    print("✅ 依存関係のインストール完了")
-                else:
-                    print(f"❌ 依存関係のインストールに失敗: {result.stderr}")
-                    return False
-            except Exception as e:
-                print(f"❌ npm installでエラー: {e}")
-                return False
+            print("⚠️  .envファイルが見つかりません（画面は起動しますが、Google認証は利用できません）")
+            print("   .env.template を .env にコピーし、Google Cloud Consoleの認証情報を設定してください")
         else:
-            print("✅ node_modules: 存在確認")
+            print("✅ .env: 存在確認")
+        
+        # npm依存関係をインストール（pixiタスクがpackage.jsonの変更を検知して必要時のみ実行）
+        print("📦 依存関係を確認中...")
+        try:
+            result = subprocess.run([os.environ.get('PIXI_EXE', 'pixi'), 'run', 'install'],
+                                  cwd=self.project_dir,
+                                  capture_output=True, text=True)
+            if result.returncode == 0:
+                print("✅ 依存関係: 準備完了")
+            else:
+                print(f"❌ 依存関係のインストールに失敗: {result.stderr}")
+                return False
+        except Exception as e:
+            print(f"❌ pixi run installでエラー: {e}")
+            return False
         
         return True
     
@@ -93,7 +112,7 @@ class PhotoFileManagerServer:
         try:
             # サーバープロセスを起動
             self.server_process = subprocess.Popen(
-                ['npm', 'start'],
+                ['node', 'server.js'],
                 cwd=self.project_dir,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
@@ -255,6 +274,7 @@ class PhotoFileManagerServer:
 
 def main():
     """メイン関数"""
+    ensure_pixi_environment()
     try:
         server_manager = PhotoFileManagerServer()
         server_manager.run()
