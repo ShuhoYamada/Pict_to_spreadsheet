@@ -164,49 +164,36 @@ app.get('/api/folders', async (req, res) => {
   try {
     console.log('📁 ルートレベルフォルダ取得開始');
     
-    // マイドライブのルートフォルダを取得
-    console.log('🔍 マイドライブのルートフォルダを検索中...');
-    const myDriveResponse = await req.drive.files.list({
-      q: "mimeType='application/vnd.google-apps.folder' and trashed=false and 'root' in parents",
-      pageSize: 1000,
-      fields: 'files(id,name,parents,modifiedTime)',
-      orderBy: 'name'
-    });
-    
-    console.log(`✅ マイドライブのルートフォルダ ${myDriveResponse.data.files?.length || 0} 個取得`);
-    
-    // 共有ドライブのフォルダを取得
-    console.log('🔍 共有ドライブのフォルダを検索中...');
-    let sharedDriveFolders = [];
-    try {
-      const sharedDrivesResponse = await req.drive.drives.list({
+    // マイドライブ・共有ドライブ・共有フォルダを同時に取得
+    const [myDriveResponse, sharedDrivesResponse, sharedFoldersResponse] = await Promise.all([
+      req.drive.files.list({
+        q: "mimeType='application/vnd.google-apps.folder' and trashed=false and 'root' in parents",
+        pageSize: 1000,
+        fields: 'files(id,name,parents,modifiedTime)',
+        orderBy: 'name'
+      }),
+      req.drive.drives.list({
         pageSize: 100,
         fields: 'drives(id,name)'
-      });
-      
-      if (sharedDrivesResponse.data.drives && sharedDrivesResponse.data.drives.length > 0) {
-        console.log(`🔍 共有ドライブ ${sharedDrivesResponse.data.drives.length} 個発見`);
-        
-        // 各共有ドライブをフォルダとして扱う
-        sharedDriveFolders = sharedDrivesResponse.data.drives.map(drive => ({
-          id: drive.id,
-          name: `📂 ${drive.name} (共有ドライブ)`,
-          modifiedTime: new Date().toISOString(),
-          isSharedDrive: true
-        }));
-      }
-    } catch (sharedDriveError) {
-      console.log('ℹ️ 共有ドライブへのアクセス権限がないか、利用できません');
-    }
-    
-    // 自分と共有されているフォルダ（親フォルダがないもの）を取得
-    console.log('🔍 共有フォルダを検索中...');
-    const sharedFoldersResponse = await req.drive.files.list({
-      q: "mimeType='application/vnd.google-apps.folder' and trashed=false and sharedWithMe=true",
-      pageSize: 1000,
-      fields: 'files(id,name,parents,modifiedTime,shared,owners)',
-      orderBy: 'name'
-    });
+      }).catch(() => {
+        console.log('ℹ️ 共有ドライブへのアクセス権限がないか、利用できません');
+        return { data: { drives: [] } };
+      }),
+      req.drive.files.list({
+        q: "mimeType='application/vnd.google-apps.folder' and trashed=false and sharedWithMe=true",
+        pageSize: 1000,
+        fields: 'files(id,name,parents,modifiedTime)',
+        orderBy: 'name'
+      })
+    ]);
+
+    // 各共有ドライブをフォルダとして扱う
+    const sharedDriveFolders = (sharedDrivesResponse.data.drives || []).map(drive => ({
+      id: drive.id,
+      name: `📂 ${drive.name} (共有ドライブ)`,
+      modifiedTime: new Date().toISOString(),
+      isSharedDrive: true
+    }));
     
     // 親フォルダを持たない共有フォルダのみをトップレベルに表示
     const topLevelSharedFolders = sharedFoldersResponse.data.files?.filter(folder => 
@@ -215,11 +202,9 @@ app.get('/api/folders', async (req, res) => {
     
     console.log(`✅ トップレベル共有フォルダ ${topLevelSharedFolders.length} 個取得`);
     
-    // 共有フォルダに所有者情報を追加
     const sharedFoldersWithOwner = topLevelSharedFolders.map(folder => ({
       ...folder,
-      name: `🔗 ${folder.name} (共有)`,
-      ownerName: folder.owners && folder.owners[0] ? folder.owners[0].displayName : '不明'
+      name: `🔗 ${folder.name} (共有)`
     }));
     
     // すべてのフォルダを統合
@@ -314,45 +299,6 @@ app.get('/api/folders/:parentId/subfolders', async (req, res) => {
 });
 
 // フォルダの詳細情報取得（パンくずリスト用）
-app.get('/api/folders/:folderId/info', async (req, res) => {
-  const { folderId } = req.params;
-  
-  try {
-    const response = await req.drive.files.get({
-      fileId: folderId,
-      fields: 'id,name,parents,driveId',
-      supportsAllDrives: true
-    });
-    
-    // 親フォルダの情報も取得してパンくずリストを作成
-    const breadcrumbs = [];
-    let currentFolder = response.data;
-    
-    // 最大10階層まで遡る（無限ループ防止）
-    for (let i = 0; i < 10 && currentFolder.parents && currentFolder.parents[0] !== 'root'; i++) {
-      try {
-        const parentResponse = await req.drive.files.get({
-          fileId: currentFolder.parents[0],
-          fields: 'id,name,parents',
-          supportsAllDrives: true
-        });
-        breadcrumbs.unshift(parentResponse.data);
-        currentFolder = parentResponse.data;
-      } catch (error) {
-        console.log('親フォルダ取得エラー（継続）:', error.message);
-        break; // エラーが発生したら終了
-      }
-    }
-    
-    res.json({
-      folder: response.data,
-      breadcrumbs: breadcrumbs
-    });
-  } catch (error) {
-    console.error('フォルダ情報取得エラー:', error);
-    res.status(500).json({ error: 'フォルダ情報の取得に失敗しました' });
-  }
-});
 
 // 指定フォルダの写真ファイル取得
 app.get('/api/folders/:folderId/photos', async (req, res) => {
@@ -397,42 +343,24 @@ app.get('/api/folders/:folderId/spreadsheets', async (req, res) => {
   try {
     console.log(`📊 スプレッドシート・Excelファイル取得開始 (folderId: ${folderId})`);
     
-    // スプレッドシートとExcelファイルの両方を取得
-    const spreadsheetQuery = `'${folderId}' in parents and mimeType='application/vnd.google-apps.spreadsheet' and trashed=false`;
-    const excelQuery = `'${folderId}' in parents and (mimeType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' or mimeType='application/vnd.ms-excel') and trashed=false`;
-    
-    console.log(`🔍 スプレッドシートクエリ: ${spreadsheetQuery}`);
-    console.log(`🔍 Excelクエリ: ${excelQuery}`);
-    
-    // スプレッドシートを取得
-    const spreadsheetResponse = await req.drive.files.list({
-      q: spreadsheetQuery,
+    // スプレッドシートとExcelファイルを1回の問い合わせで取得
+    const SPREADSHEET_MIME = 'application/vnd.google-apps.spreadsheet';
+    const query = `'${folderId}' in parents and trashed=false and (mimeType='${SPREADSHEET_MIME}' or mimeType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' or mimeType='application/vnd.ms-excel')`;
+
+    const response = await req.drive.files.list({
+      q: query,
       pageSize: 1000,
       fields: 'files(id,name,modifiedTime,webViewLink,mimeType)',
       orderBy: 'name',
       supportsAllDrives: true,
       includeItemsFromAllDrives: true
     });
-    
-    // Excelファイルを取得
-    const excelResponse = await req.drive.files.list({
-      q: excelQuery,
-      pageSize: 1000,
-      fields: 'files(id,name,modifiedTime,webViewLink,mimeType)',
-      orderBy: 'name',
-      supportsAllDrives: true,
-      includeItemsFromAllDrives: true
-    });
-    
-    const spreadsheets = (spreadsheetResponse.data.files || []).map(file => ({
-      ...file,
-      fileType: 'spreadsheet'
-    }));
-    
-    const excelFiles = (excelResponse.data.files || []).map(file => ({
-      ...file,
-      fileType: 'excel'
-    }));
+
+    const files = response.data.files || [];
+    const spreadsheets = files.filter(file => file.mimeType === SPREADSHEET_MIME)
+      .map(file => ({ ...file, fileType: 'spreadsheet' }));
+    const excelFiles = files.filter(file => file.mimeType !== SPREADSHEET_MIME)
+      .map(file => ({ ...file, fileType: 'excel' }));
     
     // 両方を結合
     const allFiles = [...spreadsheets, ...excelFiles].sort((a, b) => 

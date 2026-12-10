@@ -5,57 +5,44 @@ class SecureAPIManager {
         this.photoFiles = [];
         this.selectedSpreadsheet = null;
         this.spreadsheetData = null;
-        this.currentFolderId = 'root';
-        this.folderHistory = [];
-        this.breadcrumbs = [];
+        this.folderPath = [];      // ルートから現在のフォルダまでの道筋 [{id, name}]
+        this.shownFolders = [];    // 表示中のフォルダ一覧（クリック時に index で参照）
+        this.folderNavToken = 0;   // 連続クリック時に古い応答で上書きしないための番号
+        this.listCache = new Map(); // フォルダ一覧の短時間キャッシュ
+    }
+
+    // GETしたJSONを短時間キャッシュする（同じURLへの同時リクエストも1回にまとめる）
+    async fetchJsonCached(url, ttlMs = 3 * 60 * 1000) {
+        const cached = this.listCache.get(url);
+        if (cached && Date.now() - cached.time < ttlMs) {
+            return cached.promise;
+        }
+        const promise = fetch(url, { credentials: 'include' }).then(async response => {
+            if (!response.ok) {
+                const errorData = await response.json().catch(() => ({}));
+                throw new Error(errorData.error || `HTTP ${response.status}: ${response.statusText}`);
+            }
+            return response.json();
+        });
+        this.listCache.set(url, { time: Date.now(), promise });
+        promise.catch(() => this.listCache.delete(url)); // 失敗した結果は残さない
+        return promise;
+    }
+
+    clearListCache() {
+        this.listCache.clear();
     }
 
     // バックエンド経由でフォルダ一覧を取得（階層対応）
     async getFolders(parentId = 'root') {
+        const url = parentId === 'root'
+            ? `${CONFIG.API_BASE_URL}/api/folders`
+            : `${CONFIG.API_BASE_URL}/api/folders/${encodeURIComponent(parentId)}/subfolders`;
         try {
-            let url;
-            if (parentId === 'root') {
-                url = `${CONFIG.API_BASE_URL}/api/folders`;
-                console.log('🔍 フロントエンド: ルートフォルダを取得中...');
-            } else {
-                url = `${CONFIG.API_BASE_URL}/api/folders/${parentId}/subfolders`;
-                console.log(`🔍 フロントエンド: サブフォルダを取得中... (parentId: ${parentId})`);
-            }
-            
-            console.log(`📡 API リクエスト: ${url}`);
-            
-            const response = await fetch(url, {
-                credentials: 'include'
-            });
-            
-            console.log(`📡 API レスポンス: ${response.status} ${response.statusText}`);
-            
-            if (!response.ok) {
-                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-            }
-            
-            return await response.json();
+            return await this.fetchJsonCached(url);
         } catch (error) {
             console.error('フォルダ取得エラー:', error);
             throw new Error('フォルダの取得に失敗しました: ' + error.message);
-        }
-    }
-
-    // フォルダの詳細情報とパンくずリストを取得
-    async getFolderInfo(folderId) {
-        try {
-            const response = await fetch(`${CONFIG.API_BASE_URL}/api/folders/${folderId}/info`, {
-                credentials: 'include'
-            });
-            
-            if (!response.ok) {
-                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-            }
-            
-            return await response.json();
-        } catch (error) {
-            console.error('フォルダ情報取得エラー:', error);
-            throw new Error('フォルダ情報の取得に失敗しました: ' + error.message);
         }
     }
 
@@ -139,35 +126,44 @@ class SecureAPIManager {
     }
 
     // フォルダ選択機能（階層対応）
-    async showFolderSelector(folderId = 'root') {
-        console.log(`🔍 フロントエンド: showFolderSelector が呼び出されました (folderId: ${folderId})`);
-        
+    // フォルダ選択ダイアログを開く（ボタンから呼ばれる。毎回最新の一覧を取得する）
+    async showFolderSelector() {
         if (!authManager.isUserAuthenticated()) {
             showError('認証が必要です');
             return;
         }
+        this.clearListCache();
+        await this.navigateFolder([]);
+    }
+
+    // 表示中のサブフォルダを開く
+    openFolderAt(index) {
+        const folder = this.shownFolders[index];
+        if (folder) this.navigateFolder([...this.folderPath, { id: folder.id, name: folder.name }]);
+    }
+
+    // パンくずリストの位置へ移動（-1 はマイドライブ）
+    openBreadcrumb(depth) {
+        this.navigateFolder(this.folderPath.slice(0, depth + 1));
+    }
+
+    // 指定した道筋のフォルダを表示する
+    async navigateFolder(path) {
+        const token = ++this.folderNavToken;
+        this.folderPath = path;
+        const folderId = path.length > 0 ? path[path.length - 1].id : 'root';
+
+        // 先にダイアログを開き、読み込み中を表示する
+        this.renderFolderList(null);
+        document.getElementById('folder-modal').style.display = 'flex';
 
         try {
-            showProgress('フォルダを読み込み中...', 0);
-            
-            this.currentFolderId = folderId;
-            console.log(`🔍 フロントエンド: getFolders を呼び出し中... (folderId: ${folderId})`);
             const folders = await this.getFolders(folderId);
-            
-            // パンくずリストの情報を取得（rootでない場合）
-            if (folderId !== 'root') {
-                const folderInfo = await this.getFolderInfo(folderId);
-                this.breadcrumbs = folderInfo.breadcrumbs;
-            } else {
-                this.breadcrumbs = [];
-            }
-            
-            hideProgress();
-
-            this.renderFolderList(folders, folderId);
-            document.getElementById('folder-modal').style.display = 'flex';
+            if (token !== this.folderNavToken) return; // 別のフォルダに移動済み
+            this.renderFolderList(folders);
         } catch (error) {
-            hideProgress();
+            if (token !== this.folderNavToken) return;
+            document.getElementById('folder-modal').style.display = 'none';
             showError(error.message);
         }
     }
@@ -193,36 +189,29 @@ class SecureAPIManager {
     }
 
     // フォルダリストをレンダリング（階層対応）
-    renderFolderList(folders, currentFolderId = 'root') {
+    renderFolderList(folders) {
         const folderList = document.getElementById('folder-list');
+        const path = this.folderPath;
         
         let html = '';
         
         // 操作説明を追加
         html += `<div class="folder-instructions">${icon('info')}<span>フォルダ名をクリックするとサブフォルダを開きます。写真が入っているフォルダで「選択」を押してください。</span></div>`;
         
-        // パンくずリストを表示
-        if (currentFolderId !== 'root' || this.breadcrumbs.length > 0) {
+        // パンくずリストを表示（開いてきた道筋から作るため、Googleへの問い合わせは不要）
+        if (path.length > 0) {
             html += '<div class="folder-breadcrumbs">';
-            html += `<button class="breadcrumb-btn" onclick="apiManager.showFolderSelector('root')">${icon('home')}マイドライブ</button>`;
-            
-            this.breadcrumbs.forEach(breadcrumb => {
+            html += `<button class="breadcrumb-btn" onclick="apiManager.openBreadcrumb(-1)">${icon('home')}マイドライブ</button>`;
+            path.slice(0, -1).forEach((breadcrumb, depth) => {
                 html += `<span class="breadcrumb-separator">${icon('chevron-right')}</span>`;
-                html += `<button class="breadcrumb-btn" onclick="apiManager.showFolderSelector('${breadcrumb.id}')">${this.escapeHtml(breadcrumb.name)}</button>`;
+                html += `<button class="breadcrumb-btn" onclick="apiManager.openBreadcrumb(${depth})">${this.escapeHtml(breadcrumb.name)}</button>`;
             });
-            
-            if (currentFolderId !== 'root') {
-                html += `<span class="breadcrumb-separator">${icon('chevron-right')}</span><span class="current-folder">現在のフォルダ</span>`;
-            }
-            
+            html += `<span class="breadcrumb-separator">${icon('chevron-right')}</span><span class="current-folder">${this.escapeHtml(path[path.length - 1].name)}</span>`;
             html += '</div>';
-        }
-        
-        // 戻るボタン（rootでない場合）
-        if (currentFolderId !== 'root') {
-            const parentId = this.breadcrumbs.length > 0 ? this.breadcrumbs[this.breadcrumbs.length - 1].id : 'root';
+
+            // 戻るボタン
             html += `
-                <div class="list-item back-button" onclick="apiManager.showFolderSelector('${parentId}')">
+                <div class="list-item back-button" onclick="apiManager.openBreadcrumb(${path.length - 2})">
                     <div class="item-icon">${icon('arrow-left')}</div>
                     <div class="item-info">
                         <div class="item-name">上の階層に戻る</div>
@@ -231,13 +220,18 @@ class SecureAPIManager {
             `;
         }
         
-        if (folders.length === 0) {
+        if (folders === null) {
+            html += `<p class="no-items"><span class="loading-spinner">${icon('loader')}</span> 読み込み中...</p>`;
+            this.shownFolders = [];
+        } else if (folders.length === 0) {
             html += '<p class="no-items">このフォルダにはサブフォルダがありません。</p>';
+            this.shownFolders = [];
         } else {
-            folders.forEach(folder => {
+            this.shownFolders = folders;
+            folders.forEach((folder, index) => {
                 html += `
                     <div class="folder-item">
-                        <div class="folder-content clickable-folder" onclick="apiManager.showFolderSelector('${folder.id}')" title="クリックしてサブフォルダを表示">
+                        <div class="folder-content clickable-folder" onclick="apiManager.openFolderAt(${index})" title="クリックしてサブフォルダを表示">
                             <div class="item-icon is-folder">${icon('folder')}</div>
                             <div class="folder-info">
                                 <strong>${this.escapeHtml(folder.name)}</strong>
@@ -246,7 +240,7 @@ class SecureAPIManager {
                             <span class="folder-expand-hint">${icon('chevron-right')}</span>
                         </div>
                         <div class="folder-actions">
-                            <button class="select-folder-btn" onclick="apiManager.selectFolder('${folder.id}', '${this.escapeHtml(folder.name)}')" title="このフォルダの写真ファイルを取得">
+                            <button class="select-folder-btn" onclick="apiManager.selectFolderAt(${index})" title="このフォルダの写真ファイルを取得">
                                 ${icon('check')}選択
                             </button>
                         </div>
@@ -256,6 +250,12 @@ class SecureAPIManager {
         }
         
         folderList.innerHTML = html;
+    }
+
+    // 表示中のフォルダを写真フォルダとして選択
+    selectFolderAt(index) {
+        const folder = this.shownFolders[index];
+        if (folder) this.selectFolder(folder.id, folder.name);
     }
 
     // スプレッドシートリストをレンダリング
