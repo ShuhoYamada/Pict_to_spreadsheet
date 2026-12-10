@@ -502,6 +502,7 @@ class SecureAPIManager {
     async getPhotoShareLink(fileId) {
         try {
             const response = await fetch(`${CONFIG.API_BASE_URL}/api/files/${fileId}/sharelink`, {
+                method: 'POST',
                 credentials: 'include'
             });
             

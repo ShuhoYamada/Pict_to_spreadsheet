@@ -11,9 +11,11 @@
 
 ### 2. 認証・認可
 - ✅ **OAuth 2.0**: Google公式認証フロー
-- ✅ **セッション管理**: express-sessionによる安全なセッション管理
-- ✅ **CORS設定**: 適切なオリジン制限
-- ✅ **credentials**: クッキーベースの認証情報管理
+- ✅ **OAuth state検証**: コールバックでセッションに保存したstateを検証
+- ✅ **セッション管理**: express-sessionとHttpOnly/SameSite Cookieを使用
+- ✅ **API認可**: Google認証済みセッション以外のAPIアクセスを拒否
+- ✅ **オリジン制限**: APIへのクロスオリジンリクエストを拒否
+- ✅ **Googleトークン**: ブラウザーへ返さず、セッションごとにサーバー側で管理
 
 ### 3. APIキー・機密情報保護
 - ✅ **環境変数**: `.env`ファイルで機密情報を管理
@@ -22,9 +24,9 @@
 - ✅ **バックエンド経由API**: 直接API呼び出しを排除
 
 ### 4. ライブラリ・依存関係
-- ✅ **ExcelJS**: セキュアなExcel処理（脆弱性なし）
+- ✅ **ExcelJS**: Excel処理に使用
 - ✅ **npm audit**: 定期的な脆弱性スキャン実施
-- ✅ **最新版維持**: 依存パッケージの更新管理
+- ⚠️ **監査結果**: 推移的依存関係のuuidにmoderate警告が残存
 - ✅ **信頼できるパッケージ**: Google公式ライブラリ使用
 
 ### 5. エラーハンドリング
@@ -36,7 +38,7 @@
 ### 6. ファイル処理
 - ✅ **ExcelJS**: メモリ内処理（一時ファイル不使用）
 - ✅ **ファイル形式検証**: 拡張子チェック（.xlsx）
-- ✅ **サイズ制限**: 大容量ファイルの制限
+- ✅ **アップロードサイズ制限**: 10 MB、1ファイルまで
 - ✅ **型チェック**: ArrayBuffer、Blobの検証
 
 ### 7. Google API使用
@@ -127,6 +129,8 @@ pixi run check
 
 ### 1. ローカル開発環境
 - HTTP接続（本番環境ではHTTPS必須）
+- サーバーはlocalhostのみで待ち受け
+- express-sessionの既定メモリストアを使用（複数台・永続運用には不適）
 - OAuth認証のリダイレクトURL設定に注意
 
 ### 2. Google API制限
@@ -190,23 +194,24 @@ pixi run check
 ## ✅ セキュリティチェックリスト（デプロイ前）
 
 - [x] `.env`ファイルがGit管理から除外されている
-- [x] `pixi run audit`で脆弱性がない（2026/10/26時点: 0 vulnerabilities）
+- [ ] `pixi run audit`で脆弱性がない（2026/12/10時点: exceljs 配下に 9件残存）
 - [x] すべてのAPIエンドポイントに入力検証がある
 - [x] XSS対策が実装されている
-- [x] エラーメッセージに機密情報が含まれていない
-- [x] HTTPS通信が有効（本番環境）
+- [ ] HTTPS通信が有効（本番環境）
 - [x] OAuth認証が正しく設定されている
 - [x] APIキーが環境変数で管理されている
-- [x] CORS設定が適切
+- [x] APIはlocalhostのみで待ち受け、同一オリジンに制限
 - [x] セッション管理が実装されている
 - [x] ログ記録が有効
-- [x] バックアップ体制が整っている
+- [ ] バックアップ体制が整っている
 
-### 最新脆弱性スキャン結果（2026/10/26）
+### 最新脆弱性スキャン結果（2026/12/10）
 
 ```bash
 $ pixi run audit
-found 0 vulnerabilities
+9 vulnerabilities (7 moderate, 2 high)
+# すべて exceljs の依存（glob / minimatch / unzipper / archiver など）
+# npm audit fix --force は exceljs@1.7.0 への破壊的ダウングレードになるため未適用
 
 修正済み脆弱性（2026/10/26）:
 - uuid: <11.1.1 → 11.1.1（moderate、exceljs 経由。package.json の overrides で対応）
@@ -218,6 +223,8 @@ found 0 vulnerabilities
 - body-parser: <=1.20.3 → 最新版（high severity）
 - express: 4.0.0-4.21.2 → 4.21.2以上（high severity）
 ```
+
+残る警告はすべて ExcelJS の依存ライブラリに関するものです。`npm audit fix --force` は ExcelJS を古い版へ戻す破壊的変更になるため適用していません。`overrides` での個別更新や ExcelJS の更新版を確認し、依存関係の更新後に再監査してください。
 
 ## 📚 参考資料
 
